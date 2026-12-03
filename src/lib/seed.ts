@@ -727,7 +727,7 @@ export function createInitialDataset(displayName = 'Kamu', openingDate = '2026-0
       displayName,
       cycleStartDay: 1,
       timezone: 'Asia/Jakarta',
-      theme: 'dark',
+      theme: 'light',
       privacyMode: false,
       onboardingCompleted: false,
       isDemoData: false,

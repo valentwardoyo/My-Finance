@@ -1,4 +1,4 @@
-const CACHE_NAME = 'my-wallet-shell-v2';
+const CACHE_NAME = 'my-wallet-shell-v3';
 const SHELL_URLS = ['/', '/transactions', '/wallets', '/budget', '/goals', '/settings', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -121,21 +121,35 @@ export async function loadSupabaseDataset(
   userMeta?: { name?: string; email?: string; avatarUrl?: string }
 ): Promise<AppDataset> {
   // Ensure profile exists
-  const { data: profileRow } = await supabase
+  const { data: profileRow, error: profileSelectErr } = await supabase
     .from('profiles')
     .select('*')
     .eq('id', userId)
     .maybeSingle();
 
+  if (profileSelectErr) {
+    throw new Error(
+      `Gagal membaca tabel profiles di Supabase (${profileSelectErr.message}). Pastikan 001_initial_schema.sql sudah dijalankan.`
+    );
+  }
+
   let profile: UserProfile;
   if (!profileRow) {
     const displayName = userMeta?.name || userMeta?.email?.split('@')[0] || 'Kamu';
-    await supabase.from('profiles').upsert({
-      id: userId,
-      display_name: displayName,
-      avatar_url: userMeta?.avatarUrl ?? null,
-      theme: 'dark',
-    });
+    const { error: profileUpsertErr } = await supabase.from('profiles').upsert(
+      {
+        id: userId,
+        display_name: displayName,
+        avatar_url: userMeta?.avatarUrl ?? null,
+        theme: 'light',
+      },
+      { onConflict: 'id' }
+    );
+    if (profileUpsertErr) {
+      throw new Error(
+        `Gagal membuat profil di Supabase (${profileUpsertErr.message}). Cek tabel & RLS profiles.`
+      );
+    }
     profile = {
       id: userId,
       displayName,
@@ -143,7 +157,7 @@ export async function loadSupabaseDataset(
       avatarUrl: userMeta?.avatarUrl,
       cycleStartDay: 1,
       timezone: 'Asia/Jakarta',
-      theme: 'dark',
+      theme: 'light',
       privacyMode: false,
       onboardingCompleted: false,
       isDemoData: false,
@@ -156,7 +170,7 @@ export async function loadSupabaseDataset(
       avatarUrl: profileRow.avatar_url ?? userMeta?.avatarUrl,
       cycleStartDay: profileRow.cycle_start_day ?? 1,
       timezone: profileRow.timezone ?? 'Asia/Jakarta',
-      theme: profileRow.theme ?? 'dark',
+      theme: profileRow.theme ?? 'light',
       privacyMode: Boolean(profileRow.privacy_mode),
       onboardingCompleted: Boolean(profileRow.onboarding_completed),
       isDemoData: false,
@@ -215,6 +229,13 @@ export async function loadSupabaseDataset(
     }
   } catch {
     // Ignore malformed preference string
+  }
+
+  if (walletsRes.error || catsRes.error) {
+    const errMsg = walletsRes.error?.message || catsRes.error?.message || 'Unknown error';
+    throw new Error(
+      `Gagal memuat data dari Supabase (${errMsg}). Pastikan migrasi SQL sudah dijalankan.`
+    );
   }
 
   let wallets: Wallet[] = (walletsRes.data ?? []).map(mapWalletFromDb);
@@ -523,10 +544,18 @@ async function seedSupabaseUser(supabase: SupabaseClient, userId: string) {
     goalId: t.goalId ? goalIdMap.get(t.goalId) ?? null : null,
   }));
 
-  await supabase.from('wallets').insert(seedWallets.map((w) => mapWalletToDb(w, userId)));
-  await supabase.from('categories').insert(seedCategories.map((c) => mapCategoryToDb(c, userId)));
-  await supabase.from('subcategories').insert(seedSubcategories.map((s) => mapSubToDb(s, userId)));
-  await supabase.from('goals').insert(seedGoals.map((g) => mapGoalToDb(g, userId)));
+  const [walletsIns, catsIns, subsIns, goalsIns] = await Promise.all([
+    supabase.from('wallets').insert(seedWallets.map((w) => mapWalletToDb(w, userId))),
+    supabase.from('categories').insert(seedCategories.map((c) => mapCategoryToDb(c, userId))),
+    supabase.from('subcategories').insert(seedSubcategories.map((s) => mapSubToDb(s, userId))),
+    supabase.from('goals').insert(seedGoals.map((g) => mapGoalToDb(g, userId))),
+  ]);
+  const seedErr = walletsIns.error || catsIns.error || subsIns.error || goalsIns.error;
+  if (seedErr) {
+    throw new Error(
+      `Gagal menyimpan data awal ke Supabase (${seedErr.message}). Cek tabel & RLS di Supabase.`
+    );
+  }
   if (seedGoalInvites.length > 0) {
     await supabase.from('goal_invites').insert(seedGoalInvites.map((i) => mapInviteToDb(i, userId)));
   }

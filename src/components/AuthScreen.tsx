@@ -17,6 +17,7 @@ import { useWallet } from '@/context/WalletContext';
 export function AuthScreen() {
   const {
     supabaseConfigured,
+    cloudError,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
@@ -30,8 +31,8 @@ export function AuthScreen() {
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return new URLSearchParams(window.location.search).get('auth_error');
+    if (typeof window === 'undefined') return cloudError;
+    return new URLSearchParams(window.location.search).get('auth_error') || cloudError;
   });
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
 

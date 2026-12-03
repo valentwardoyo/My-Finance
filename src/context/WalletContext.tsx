@@ -113,6 +113,7 @@ interface WalletContextValue {
   // Toast
   toast: ToastMessage | null;
   dismissToast: () => void;
+  cloudError: string | null;
   // Auth
   signInWithGoogle: () => Promise<AuthActionResult>;
   signInWithEmail: (email: string, password: string) => Promise<AuthActionResult>;
@@ -203,12 +204,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [quickInputPreset, setQuickInputPreset] = useState<QuickInputPreset | null>(null);
   const [receiptScannerOpen, setReceiptScannerOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const lastCloudSyncRef = useRef<number>(0);
 
   const showToast = useCallback((text: string, undo?: () => void) => {
     const id = generateUUID();
     setToast({ id, text, undo });
   }, []);
+
+  const reportCloudWriteError = useCallback(
+    (actionLabel: string, error: { message?: string } | null | undefined) => {
+      if (!error) return;
+      const detail = error.message || 'Unknown error';
+      showToast(`Gagal menyimpan ${actionLabel} ke cloud: ${detail}`);
+    },
+    [showToast]
+  );
 
   const setViewMode = useCallback(
     (mode: ViewModePreference) => {
@@ -233,7 +244,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   // Apply theme to <html>
   useEffect(() => {
-    const pref = dataset.profile.theme || 'dark';
+    const pref = dataset.profile.theme || 'light';
     const resolved =
       pref === 'system'
         ? window.matchMedia('(prefers-color-scheme: light)').matches
@@ -307,12 +318,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             setClientNow(now);
             setCloudUserId(session.user.id);
             setDataset(loaded);
+            setCloudError(null);
             setAuthMode('supabase');
             setLoading(false);
             return;
           }
-        } catch {
-          // Fall through to auth/local screen if session check or initial load fails
+        } catch (err) {
+          if (!active) return;
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Gagal memuat data dari Supabase. Pastikan migrasi SQL sudah dijalankan.';
+          setCloudError(msg);
+          setClientNow(now);
+          setAuthMode('unauthenticated');
+          setLoading(false);
+          return;
         }
       }
 
@@ -607,7 +628,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
       if (authMode === 'supabase' && cloudUserId) {
         const supabase = getSupabaseBrowserClient();
-        supabase?.from('transactions').insert(mapTxToDb(tx, cloudUserId)).then(() => {});
+        supabase
+          ?.from('transactions')
+          .insert(mapTxToDb(tx, cloudUserId))
+          .then(({ error }) => reportCloudWriteError('transaksi', error));
         if (prodDelta !== 0 && tx.investmentProductId) {
           const curProd = dataset.investmentProducts.find((p) => p.id === tx.investmentProductId);
           if (curProd) {
@@ -619,7 +643,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 updated_at: tx.date,
               })
               .eq('id', curProd.id)
-              .then(() => {});
+              .then(({ error }) => reportCloudWriteError('produk investasi', error));
           }
         }
       }
@@ -663,6 +687,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       commitDataset,
       dataset.investmentProducts,
       dataset.profile.privacyMode,
+      reportCloudWriteError,
       showToast,
     ]
   );
@@ -855,17 +880,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (authMode === 'supabase' && cloudUserId) {
         const supabase = getSupabaseBrowserClient();
         if (supabase) {
-          Object.entries(balances).forEach(([id, bal]) => {
-            supabase
-              .from('wallets')
-              .update({ opening_balance: Math.round(bal), opening_date: today })
-              .eq('id', id)
-              .then(() => {});
+          Promise.all(
+            Object.entries(balances).map(([id, bal]) =>
+              supabase
+                .from('wallets')
+                .update({ opening_balance: Math.round(bal), opening_date: today })
+                .eq('id', id)
+            )
+          ).then((results) => {
+            const firstErr = results.find((r) => r.error)?.error;
+            reportCloudWriteError('saldo awal wallet', firstErr);
           });
         }
       }
     },
-    [authMode, cloudUserId, commitDataset]
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError]
   );
 
   const addCategory = useCallback(
@@ -1682,12 +1711,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (authMode === 'supabase' && cloudUserId) {
         getSupabaseBrowserClient()
           ?.from('profiles')
-          .update(fields)
-          .eq('id', cloudUserId)
-          .then(() => {});
+          .upsert({ id: cloudUserId, ...fields }, { onConflict: 'id' })
+          .then(({ error }) => reportCloudWriteError('profil', error));
       }
     },
-    [authMode, cloudUserId]
+    [authMode, cloudUserId, reportCloudWriteError]
   );
 
   const setTheme = useCallback(
@@ -1800,6 +1828,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     closeReceiptScanner,
     toast,
     dismissToast: () => setToast(null),
+    cloudError,
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,

@@ -12,7 +12,7 @@ create table if not exists public.profiles (
   avatar_url text,
   cycle_start_day int not null default 1 check (cycle_start_day between 1 and 28),
   timezone text not null default 'Asia/Jakarta',
-  theme text not null default 'dark' check (theme in ('dark', 'light', 'system')),
+  theme text not null default 'light' check (theme in ('dark', 'light', 'system')),
   privacy_mode boolean not null default false,
   onboarding_completed boolean not null default false,
   created_at timestamptz not null default now(),
