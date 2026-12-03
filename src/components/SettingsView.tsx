@@ -17,16 +17,20 @@ import {
   Monitor,
   MonitorSmartphone,
   Moon,
+  Pencil,
+  Plus,
   RefreshCw,
   RotateCcw,
   Smartphone,
   Sun,
   Trash2,
+  X,
+  Zap,
 } from 'lucide-react';
 import { useWallet } from '@/context/WalletContext';
-import { buildGoogleSheetsPayload, transactionsToCSV } from '@/lib/finance';
+import { buildGoogleSheetsPayload, formatIDR, parseAmountExpression, transactionsToCSV } from '@/lib/finance';
 import { todayISO } from '@/lib/seed';
-import type { ViewModePreference } from '@/types/finance';
+import type { QuickTemplate, ViewModePreference } from '@/types/finance';
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
   var data = JSON.parse(e.postData.contents);
@@ -60,10 +64,75 @@ export function SettingsView() {
     triggerSheetsSync,
     loadThreeMonthDummyData,
     removeDummyData,
+    addTemplate,
+    updateTemplate,
+    deleteTemplate,
   } = useWallet();
 
   const [nameInput, setNameInput] = useState(dataset.profile.displayName);
   const [confirmReset, setConfirmReset] = useState(false);
+
+  // Quick Template editor state
+  const [tplModalOpen, setTplModalOpen] = useState(false);
+  const [editingTpl, setEditingTpl] = useState<QuickTemplate | null>(null);
+  const [tplLabel, setTplLabel] = useState('');
+  const [tplType, setTplType] = useState<QuickTemplate['type']>('expense');
+  const [tplSubId, setTplSubId] = useState('');
+  const [tplWalletId, setTplWalletId] = useState('');
+  const [tplToWalletId, setTplToWalletId] = useState('');
+  const [tplAmount, setTplAmount] = useState('');
+  const [tplNote, setTplNote] = useState('');
+
+  const activeWallets = dataset.wallets.filter((w) => !w.archived && !w.hidden);
+
+  const openCreateTpl = () => {
+    const firstExpSub = dataset.subcategories.find((s) => {
+      const cat = dataset.categories.find((c) => c.id === s.categoryId);
+      return cat?.type === 'expense' && !cat.archived && !s.archived;
+    });
+    setEditingTpl(null);
+    setTplLabel('');
+    setTplType('expense');
+    setTplSubId(firstExpSub?.id ?? '');
+    setTplWalletId(activeWallets[0]?.id ?? '');
+    setTplToWalletId(activeWallets[1]?.id ?? activeWallets[0]?.id ?? '');
+    setTplAmount('');
+    setTplNote('');
+    setTplModalOpen(true);
+  };
+
+  const openEditTpl = (tpl: QuickTemplate) => {
+    setEditingTpl(tpl);
+    setTplLabel(tpl.label);
+    setTplType(tpl.type);
+    setTplSubId(tpl.subcategoryId ?? '');
+    setTplWalletId(tpl.walletId);
+    setTplToWalletId(tpl.toWalletId ?? '');
+    setTplAmount(tpl.amount > 0 ? String(tpl.amount) : '');
+    setTplNote(tpl.note ?? '');
+    setTplModalOpen(true);
+  };
+
+  const handleSaveTpl = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tplLabel.trim() || !tplWalletId) return;
+    const parsedAmt = tplAmount.trim() ? parseAmountExpression(tplAmount).value : 0;
+    const payload: Omit<QuickTemplate, 'id'> = {
+      label: tplLabel.trim(),
+      type: tplType,
+      amount: Math.max(0, parsedAmt),
+      subcategoryId: tplType === 'transfer' ? null : tplSubId || null,
+      walletId: tplWalletId,
+      toWalletId: tplType === 'transfer' || tplType === 'saving' ? tplToWalletId || null : null,
+      note: tplNote.trim() || tplLabel.trim(),
+    };
+    if (editingTpl) {
+      updateTemplate({ ...payload, id: editingTpl.id });
+    } else {
+      addTemplate(payload);
+    }
+    setTplModalOpen(false);
+  };
 
   // Create / Change Password state (also works for Google OAuth accounts!)
   const [fromResetLink] = useState<boolean>(() => {
@@ -297,7 +366,7 @@ export function SettingsView() {
         <div className="flex items-center justify-between gap-3 pt-3 border-t border-[var(--mw-border)] text-xs">
           <div>
             <div className="font-medium text-[var(--mw-text)]">Tema Aplikasi</div>
-            <div className="text-[var(--mw-text-muted)]">Default Dark dengan aksen Emerald/Teal</div>
+            <div className="text-[var(--mw-text-muted)]">Default Light dengan aksen Emerald/Teal</div>
           </div>
           <div className="inline-flex p-1 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
             <button
@@ -350,6 +419,81 @@ export function SettingsView() {
             )}
           </button>
         </div>
+      </section>
+
+      {/* Quick Access Templates */}
+      <section id="quick-templates" className="mw-card rounded-2xl p-5 space-y-3.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Zap className="w-4 h-4 text-[var(--mw-primary)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--mw-text)]">
+                Quick Akses Tambah Transaksi
+              </h2>
+              <p className="text-[var(--mw-text-muted)]">
+                Ubah atau tambah tombol cepat (Jajan, Makan, Belanja, dll.) beserta sub-kategorinya
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={openCreateTpl}
+            className="px-3 py-1.5 rounded-xl font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--mw-primary)' }}
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Tambah</span>
+          </button>
+        </div>
+
+        {dataset.templates.length === 0 ? (
+          <div className="p-3 rounded-xl bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)]">
+            Belum ada quick akses. Klik &ldquo;Tambah&rdquo; untuk membuat shortcut baru.
+          </div>
+        ) : (
+          <div className="divide-y divide-[var(--mw-border)] rounded-2xl border border-[var(--mw-border)] bg-[var(--mw-surface-2)]/50">
+            {dataset.templates.map((tpl) => {
+              const sub = tpl.subcategoryId
+                ? dataset.subcategories.find((s) => s.id === tpl.subcategoryId)
+                : null;
+              const cat = sub
+                ? dataset.categories.find((c) => c.id === sub.categoryId)
+                : null;
+              const w = dataset.wallets.find((wl) => wl.id === tpl.walletId);
+              return (
+                <div key={tpl.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[var(--mw-text)] truncate">{tpl.label}</div>
+                    <div className="text-[11px] text-[var(--mw-text-muted)] truncate">
+                      {tpl.type.toUpperCase()}
+                      {cat && sub ? ` · ${cat.name} › ${sub.name}` : sub ? ` · ${sub.name}` : ''}
+                      {w ? ` · ${w.name}` : ''}
+                      {tpl.amount > 0 ? ` · ${formatIDR(tpl.amount, dataset.profile.privacyMode)}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditTpl(tpl)}
+                      title="Edit quick akses"
+                      className="p-1.5 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteTemplate(tpl.id)}
+                      title="Hapus quick akses"
+                      className="p-1.5 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Account Security: Create / Change Password */}
@@ -653,6 +797,171 @@ export function SettingsView() {
           </button>
         </div>
       </section>
+
+      {/* QUICK TEMPLATE MODAL */}
+      {tplModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'var(--mw-backdrop)' }}
+        >
+          <form
+            onSubmit={handleSaveTpl}
+            className="w-full max-w-md mw-card rounded-3xl p-5 space-y-3.5 animate-sheet-up text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[var(--mw-text)]">
+                {editingTpl ? `Edit Quick Akses: ${editingTpl.label}` : 'Tambah Quick Akses'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setTplModalOpen(false)}
+                className="p-1.5 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-[var(--mw-text-muted)] mb-1">Nama Tombol</label>
+              <input
+                type="text"
+                required
+                autoFocus
+                value={tplLabel}
+                onChange={(e) => setTplLabel(e.target.value)}
+                placeholder="Mis. Jajan, Makan, Belanja"
+                className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[var(--mw-text-muted)] mb-1">Tipe Transaksi</label>
+                <select
+                  value={tplType}
+                  onChange={(e) => {
+                    const nextType = e.target.value as QuickTemplate['type'];
+                    setTplType(nextType);
+                    if (nextType !== 'transfer') {
+                      const firstSub = dataset.subcategories.find((s) => {
+                        const cat = dataset.categories.find((c) => c.id === s.categoryId);
+                        return cat?.type === nextType && !cat.archived && !s.archived;
+                      });
+                      setTplSubId(firstSub?.id ?? '');
+                    }
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)]"
+                >
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                  <option value="saving">Saving</option>
+                  <option value="transfer">Transfer</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[var(--mw-text-muted)] mb-1">Nominal Default</label>
+                <input
+                  type="text"
+                  value={tplAmount}
+                  onChange={(e) => setTplAmount(e.target.value)}
+                  placeholder="0 = isi saat catat"
+                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
+                />
+              </div>
+            </div>
+
+            {tplType !== 'transfer' && (
+              <div>
+                <label className="block text-[var(--mw-text-muted)] mb-1">
+                  Sub-Kategori (Section)
+                </label>
+                <select
+                  value={tplSubId}
+                  onChange={(e) => setTplSubId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)]"
+                >
+                  {dataset.categories
+                    .filter((c) => c.type === tplType && !c.archived)
+                    .map((cat) => (
+                      <optgroup key={cat.id} label={cat.name}>
+                        {dataset.subcategories
+                          .filter((s) => s.categoryId === cat.id && !s.archived)
+                          .map((sub) => (
+                            <option key={sub.id} value={sub.id}>
+                              {cat.name} › {sub.name}
+                            </option>
+                          ))}
+                      </optgroup>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[var(--mw-text-muted)] mb-1">
+                  {tplType === 'transfer' || tplType === 'saving' ? 'Dari Dompet' : 'Dompet'}
+                </label>
+                <select
+                  value={tplWalletId}
+                  onChange={(e) => setTplWalletId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)]"
+                >
+                  {activeWallets.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(tplType === 'transfer' || tplType === 'saving') && (
+                <div>
+                  <label className="block text-[var(--mw-text-muted)] mb-1">Ke Dompet</label>
+                  <select
+                    value={tplToWalletId}
+                    onChange={(e) => setTplToWalletId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)]"
+                  >
+                    {activeWallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[var(--mw-text-muted)] mb-1">Catatan Default</label>
+              <input
+                type="text"
+                value={tplNote}
+                onChange={(e) => setTplNote(e.target.value)}
+                placeholder="Mis. Jajan sore"
+                className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setTplModalOpen(false)}
+                className="px-4 py-2.5 rounded-xl font-medium bg-[var(--mw-surface-2)] text-[var(--mw-text)] cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                className="px-5 py-2.5 rounded-xl font-semibold text-white cursor-pointer"
+                style={{ background: 'var(--mw-primary)' }}
+              >
+                Simpan
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

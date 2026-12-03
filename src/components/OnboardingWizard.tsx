@@ -1,11 +1,25 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowRight, Check, Plus, Sparkles, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { DynamicIcon } from '@/components/IconMap';
 import { WalletLogo } from '@/components/WalletLogo';
 import { useWallet } from '@/context/WalletContext';
-import { calculateZeroBasedAllocation, formatIDR, parseAmountExpression } from '@/lib/finance';
+import {
+  applyTargetBudgetToType,
+  calculateZeroBasedAllocation,
+  formatIDR,
+  parseAmountExpression,
+} from '@/lib/finance';
 import { todayISO, WALLET_GROUP_LABELS, WALLET_GROUP_ORDER } from '@/lib/seed';
 import type { Wallet, WalletGroup } from '@/types/finance';
 
@@ -13,8 +27,10 @@ export function OnboardingWizard() {
   const {
     dataset,
     addWallet,
+    deleteWallet,
     updateOpeningBalances,
     updateSubcategoryBudget,
+    applyTargetBudget,
     setDisplayName,
     completeOnboarding,
   } = useWallet();
@@ -35,9 +51,20 @@ export function OnboardingWizard() {
       }),
     [dataset.categories, dataset.subcategories]
   );
+  const initialAlloc = useMemo(
+    () => calculateZeroBasedAllocation(dataset.categories, dataset.subcategories),
+    [dataset.categories, dataset.subcategories]
+  );
   const [incomeTargetInput, setIncomeTargetInput] = useState<string>(() =>
     gajiSub?.monthlyBudget ? String(gajiSub.monthlyBudget) : '6000000'
   );
+  const [expenseTargetInput, setExpenseTargetInput] = useState<string>(() =>
+    initialAlloc.expenseBudget > 0 ? String(initialAlloc.expenseBudget) : ''
+  );
+  const [savingTargetInput, setSavingTargetInput] = useState<string>(() =>
+    initialAlloc.savingBudget > 0 ? String(initialAlloc.savingBudget) : ''
+  );
+  const [budgetEdited, setBudgetEdited] = useState({ expense: false, saving: false });
   const [inputs, setInputs] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     dataset.wallets
@@ -73,16 +100,46 @@ export function OnboardingWizard() {
     }, 0);
   }, [activeWallets, inputs]);
 
-  const allocation = useMemo(
-    () => calculateZeroBasedAllocation(dataset.categories, dataset.subcategories),
-    [dataset.categories, dataset.subcategories]
-  );
+  const allocation = useMemo(() => {
+    let cats = dataset.categories;
+    let subs = dataset.subcategories;
+    if (budgetEdited.expense) {
+      const targetExp = parseAmountExpression(expenseTargetInput).value;
+      const res = applyTargetBudgetToType(cats, subs, 'expense', targetExp);
+      cats = res.categories;
+      subs = res.subcategories;
+    }
+    if (budgetEdited.saving) {
+      const targetSav = parseAmountExpression(savingTargetInput).value;
+      const res = applyTargetBudgetToType(cats, subs, 'saving', targetSav);
+      cats = res.categories;
+      subs = res.subcategories;
+    }
+    return calculateZeroBasedAllocation(cats, subs);
+  }, [
+    budgetEdited.expense,
+    budgetEdited.saving,
+    dataset.categories,
+    dataset.subcategories,
+    expenseTargetInput,
+    savingTargetInput,
+  ]);
 
   const handleIncomeTargetChange = (raw: string) => {
     setIncomeTargetInput(raw);
     if (!gajiSub) return;
     const val = parseAmountExpression(raw).value;
     updateSubcategoryBudget(gajiSub.id, val > 0 ? val : null);
+  };
+
+  const handleFinishOnboarding = () => {
+    if (budgetEdited.expense) {
+      applyTargetBudget('expense', parseAmountExpression(expenseTargetInput).value);
+    }
+    if (budgetEdited.saving) {
+      applyTargetBudget('saving', parseAmountExpression(savingTargetInput).value);
+    }
+    completeOnboarding();
   };
 
   const handleAddWallet = (e: React.FormEvent) => {
@@ -136,14 +193,9 @@ export function OnboardingWizard() {
       Tunai: '320rb',
       Jago: '3,2jt',
       Krom: '1,5jt',
-      BNI: '900rb',
       Mandiri: '1,1jt',
       GoPay: '450rb',
       ShopeePay: '200rb',
-      DANA: '150rb',
-      LinkAja: '50rb',
-      OVO: '90rb',
-      'Mandiri e-money': '140rb',
       Bibit: '10jt',
     };
     setInputs((prev) => {
@@ -316,8 +368,19 @@ export function OnboardingWizard() {
                               <DynamicIcon name={w.icon} className="w-4 h-4" />
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="text-xs font-semibold text-[var(--mw-text)] truncate">
-                                {w.name}
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-[var(--mw-text)] truncate">
+                                  {w.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  title={`Hapus ${w.name}`}
+                                  aria-label={`Hapus wallet ${w.name}`}
+                                  onClick={() => deleteWallet(w.id)}
+                                  className="p-1 rounded-lg text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer shrink-0"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
                               <div className="flex items-center gap-1 mt-0.5">
                                 <span className="text-xs text-[var(--mw-text-dim)]">Rp</span>
@@ -376,28 +439,90 @@ export function OnboardingWizard() {
               </p>
             </div>
 
-            {/* Editable Income Target */}
-            <div className="p-4 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1.5">
-              <label
-                htmlFor="onb-income-target"
-                className="text-xs font-semibold text-[var(--mw-text-muted)] block"
+            {/* Editable Income, Expense & Saving Initial Targets */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1">
+                <label
+                  htmlFor="onb-income-target"
+                  className="text-xs font-semibold text-[var(--mw-text-muted)] block"
+                >
+                  Target Income (Gaji)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[var(--mw-text-dim)]">Rp</span>
+                  <input
+                    id="onb-income-target"
+                    type="text"
+                    value={incomeTargetInput}
+                    onChange={(e) => handleIncomeTargetChange(e.target.value)}
+                    placeholder="Mis. 6jt"
+                    className="w-full bg-transparent text-base font-bold tab-num text-[var(--mw-income)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1">
+                <label
+                  htmlFor="onb-expense-target"
+                  className="text-xs font-semibold text-[var(--mw-text-muted)] block"
+                >
+                  Target Budget Expense
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[var(--mw-text-dim)]">Rp</span>
+                  <input
+                    id="onb-expense-target"
+                    type="text"
+                    value={expenseTargetInput}
+                    onChange={(e) => {
+                      setExpenseTargetInput(e.target.value);
+                      setBudgetEdited((prev) => ({ ...prev, expense: true }));
+                    }}
+                    placeholder="0 = Track only"
+                    className="w-full bg-transparent text-base font-bold tab-num text-[var(--mw-expense)] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1">
+                <label
+                  htmlFor="onb-saving-target"
+                  className="text-xs font-semibold text-[var(--mw-text-muted)] block"
+                >
+                  Target Budget Saving
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-[var(--mw-text-dim)]">Rp</span>
+                  <input
+                    id="onb-saving-target"
+                    type="text"
+                    value={savingTargetInput}
+                    onChange={(e) => {
+                      setSavingTargetInput(e.target.value);
+                      setBudgetEdited((prev) => ({ ...prev, saving: true }));
+                    }}
+                    placeholder="0 = Track only"
+                    className="w-full bg-transparent text-base font-bold tab-num text-[var(--mw-saving)] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--mw-text-dim)]">
+              <span>
+                Boleh ketik singkat seperti <code className="font-mono text-[var(--mw-primary)]">3jt</code>,{' '}
+                <code className="font-mono text-[var(--mw-primary)]">500rb</code>, atau <code className="font-mono">0</code> untuk Track only.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setExpenseTargetInput('0');
+                  setSavingTargetInput('0');
+                  setBudgetEdited({ expense: true, saving: true });
+                }}
+                className="font-semibold text-[var(--mw-primary)] hover:underline cursor-pointer"
               >
-                Atur Target Income Bulanan (Gaji)
-              </label>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-bold text-[var(--mw-text-dim)]">Rp</span>
-                <input
-                  id="onb-income-target"
-                  type="text"
-                  value={incomeTargetInput}
-                  onChange={(e) => handleIncomeTargetChange(e.target.value)}
-                  placeholder="Mis. 5jt atau 4.500.000"
-                  className="w-full bg-transparent text-lg font-bold tab-num text-[var(--mw-income)] focus:outline-none"
-                />
-              </div>
-              <div className="text-xs text-[var(--mw-text-dim)]">
-                Boleh ketik singkat seperti <code className="font-mono text-[var(--mw-primary)]">5jt</code> atau <code className="font-mono text-[var(--mw-primary)]">4,5jt</code>
-              </div>
+                Kosongkan Expense &amp; Saving (0)
+              </button>
             </div>
 
             {/* 4 Allocation Cards — Vertical Stack on Mobile, 2x2 / 4 cols on Desktop */}
@@ -471,7 +596,7 @@ export function OnboardingWizard() {
               </button>
               <button
                 type="button"
-                onClick={completeOnboarding}
+                onClick={handleFinishOnboarding}
                 className="px-6 py-3 rounded-2xl text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer transition"
                 style={{ background: 'var(--mw-primary)' }}
               >

@@ -497,6 +497,61 @@ export function calculatePeriodSummary(transactions: Transaction[]): PeriodSumma
   };
 }
 
+/**
+ * Computes weekly expense total from Monday (Senin) through Sunday (Minggu)
+ * of the week containing `referenceDate`.
+ */
+export function calculateWeeklyExpenseSummary(
+  transactions: Transaction[],
+  referenceDate = new Date()
+) {
+  const day = referenceDate.getDay();
+  const offsetToMonday = (day + 6) % 7;
+  const monday = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate() - offsetToMonday
+  );
+  const sunday = new Date(
+    monday.getFullYear(),
+    monday.getMonth(),
+    monday.getDate() + 6
+  );
+  const startISO = toISODate(monday);
+  const endISO = toISODate(sunday);
+  const todayStr = toISODate(referenceDate);
+
+  let total = 0;
+  let todayTotal = 0;
+  let count = 0;
+
+  for (const tx of transactions) {
+    if (tx.date < startISO || tx.date > endISO) continue;
+    let out = 0;
+    if (tx.type === 'expense') {
+      out = tx.amount;
+      count++;
+    } else if (
+      (tx.type === 'transfer' || tx.type === 'saving' || tx.type === 'saving_withdrawal') &&
+      tx.fee > 0
+    ) {
+      out = tx.fee;
+    }
+    if (out > 0) {
+      total += out;
+      if (tx.date === todayStr) todayTotal += out;
+    }
+  }
+
+  return {
+    total,
+    todayTotal,
+    count,
+    startISO,
+    endISO,
+  };
+}
+
 // ==================== BUDGETS (INTERPRETASI B) ====================
 
 export function calculateCategoryBudgets(
@@ -620,6 +675,105 @@ export function calculateZeroBasedAllocation(
     savingBudget,
     unallocated: incomeTarget - expenseBudget - savingBudget,
   };
+}
+
+/**
+ * Scales categories & subcategories of `type` ('expense' | 'saving') so their
+ * Interpretasi B effective budget totals `targetAmount` exactly.
+ * Passing 0 sets all budgets of that type to null (Track only).
+ */
+export function applyTargetBudgetToType(
+  categories: Category[],
+  subcategories: Subcategory[],
+  type: 'expense' | 'saving',
+  targetAmount: number
+): { categories: Category[]; subcategories: Subcategory[] } {
+  const target = Math.max(0, Math.round(targetAmount));
+  const targetCatIds = new Set(
+    categories.filter((c) => c.type === type && !c.archived).map((c) => c.id)
+  );
+
+  if (target === 0) {
+    return {
+      categories: categories.map((c) =>
+        targetCatIds.has(c.id) ? { ...c, budgetCap: null } : c
+      ),
+      subcategories: subcategories.map((s) =>
+        targetCatIds.has(s.categoryId) ? { ...s, monthlyBudget: null } : s
+      ),
+    };
+  }
+
+  const current = calculateCategoryBudgets(categories, subcategories, [], type);
+  const currentTotal = current.totalEffectiveBudget;
+
+  if (currentTotal <= 0) {
+    const firstCat = categories.find((c) => targetCatIds.has(c.id));
+    if (!firstCat) return { categories, subcategories };
+    return {
+      categories: categories.map((c) =>
+        c.id === firstCat.id ? { ...c, budgetCap: target } : c
+      ),
+      subcategories,
+    };
+  }
+
+  const ratio = target / currentTotal;
+  const nextCategories = categories.map((c) => ({ ...c }));
+  const nextSubcategories = subcategories.map((s) => ({ ...s }));
+
+  const catMap = new Map(nextCategories.map((c) => [c.id, c]));
+
+  let runningSum = 0;
+  let largestAdjTarget: { kind: 'cat'; id: string } | { kind: 'sub'; id: string } | null = null;
+  let largestAmount = -1;
+
+  for (const item of current.items) {
+    if (item.effectiveBudget === null || item.effectiveBudget <= 0) continue;
+    const cat = catMap.get(item.category.id);
+    if (!cat) continue;
+
+    if (cat.budgetCap !== null) {
+      const scaled = Math.max(0, Math.round(cat.budgetCap * ratio));
+      cat.budgetCap = scaled;
+      runningSum += scaled;
+      if (scaled >= largestAmount) {
+        largestAmount = scaled;
+        largestAdjTarget = { kind: 'cat', id: cat.id };
+      }
+      // Keep child subcategory budgets scaled proportionally too so no false overflow triggers
+      for (const sub of nextSubcategories) {
+        if (sub.categoryId === cat.id && sub.monthlyBudget !== null) {
+          sub.monthlyBudget = Math.max(0, Math.round(sub.monthlyBudget * ratio));
+        }
+      }
+    } else {
+      for (const sub of nextSubcategories) {
+        if (sub.categoryId === cat.id && sub.monthlyBudget !== null && sub.monthlyBudget > 0) {
+          const scaled = Math.max(0, Math.round(sub.monthlyBudget * ratio));
+          sub.monthlyBudget = scaled;
+          runningSum += scaled;
+          if (scaled >= largestAmount) {
+            largestAmount = scaled;
+            largestAdjTarget = { kind: 'sub', id: sub.id };
+          }
+        }
+      }
+    }
+  }
+
+  const diff = target - runningSum;
+  if (diff !== 0 && largestAdjTarget) {
+    if (largestAdjTarget.kind === 'cat') {
+      const c = catMap.get(largestAdjTarget.id);
+      if (c && c.budgetCap !== null) c.budgetCap = Math.max(0, c.budgetCap + diff);
+    } else {
+      const s = nextSubcategories.find((sub) => sub.id === largestAdjTarget!.id);
+      if (s && s.monthlyBudget !== null) s.monthlyBudget = Math.max(0, s.monthlyBudget + diff);
+    }
+  }
+
+  return { categories: nextCategories, subcategories: nextSubcategories };
 }
 
 // ==================== GOALS PROGRESS ====================

@@ -147,7 +147,7 @@ html[data-theme="light"] .mw-hero-gradient {
 }
 
 .pb-main-safe {
-  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
 }
 
 @keyframes slideUpSheet {

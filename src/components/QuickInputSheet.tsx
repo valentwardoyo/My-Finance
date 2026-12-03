@@ -480,7 +480,7 @@ function QuickInputSheetInner() {
           : 'expense';
     setTab(nextTab);
     setSavingDirection(tpl.type === 'saving_withdrawal' ? 'saving_withdrawal' : 'saving');
-    setExpr(String(tpl.amount));
+    setExpr(tpl.amount > 0 ? String(tpl.amount) : '');
     setSubId(tpl.subcategoryId);
     if (visibleWallets.some((w) => w.id === tpl.walletId)) setWalletId(tpl.walletId);
     if (tpl.toWalletId && visibleWallets.some((w) => w.id === tpl.toWalletId)) {

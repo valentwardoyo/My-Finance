@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { answerFinancialQuestion, generateFinancialInsights } from '@/lib/advisor';
 import { applyThreeMonthDummyData, clearDummyData } from '@/lib/dummyData';
 import {
+  applyTargetBudgetToType,
   buildDailyExpenseHeatmap,
   buildPeriodOptions,
   calculateCategoryBudgets,
@@ -10,6 +11,7 @@ import {
   calculateNetWorth,
   calculatePeriodSummary,
   calculateWalletBalances,
+  calculateWeeklyExpenseSummary,
   calculateZeroBasedAllocation,
   formatIDR,
   generateInviteCode,
@@ -20,6 +22,7 @@ import {
   createInitialDataset,
   createSeedCategories,
   createSeedGoals,
+  createSeedTemplates,
   createSeedWallets,
 } from '@/lib/seed';
 import { normalizeSupabaseKey, normalizeSupabaseUrl } from '@/lib/supabase/client';
@@ -730,6 +733,107 @@ describe('Phase 2 & 3: Bibit Multi-Product, Shared Wedding Goal, Dummy Data, Ana
     expect(prog.syncedWallet?.balance).toBe(5000000);
     expect(prog.mySaved).toBe(6250000);
     expect(prog.saved).toBe(6250000);
+  });
+});
+
+describe('Weekly Monday–Sunday Expense, Custom Seeds & Budget Scaling', () => {
+  it('computes Monday-to-Sunday weekly expense summary accurately', () => {
+    // 2026-12-06 is Sunday; its Monday is 2026-11-30
+    const refSunday = new Date(2026, 11, 6);
+    const txs: Transaction[] = [
+      {
+        id: 'w0',
+        date: '2026-11-29', // Previous Sunday -> excluded
+        type: 'expense',
+        subcategoryId: 'sub_exp_makan_pokok',
+        walletId: 'w_gopay',
+        toWalletId: null,
+        amount: 90000,
+        fee: 0,
+        goalId: null,
+        note: 'Minggu lalu',
+        createdAt: '2026-11-29T10:00:00Z',
+      },
+      {
+        id: 'w1',
+        date: '2026-11-30', // Monday -> included
+        type: 'expense',
+        subcategoryId: 'sub_exp_makan_pokok',
+        walletId: 'w_gopay',
+        toWalletId: null,
+        amount: 45000,
+        fee: 0,
+        goalId: null,
+        note: 'Senin',
+        createdAt: '2026-11-30T10:00:00Z',
+      },
+      {
+        id: 'w2',
+        date: '2026-12-03', // Thursday transfer with fee -> only fee 2500 counted
+        type: 'transfer',
+        subcategoryId: null,
+        walletId: 'w_jago',
+        toWalletId: 'w_gopay',
+        amount: 200000,
+        fee: 2500,
+        goalId: null,
+        note: 'Topup',
+        createdAt: '2026-12-03T10:00:00Z',
+      },
+      {
+        id: 'w3',
+        date: '2026-12-06', // Today (Sunday) -> included in week & todayTotal
+        type: 'expense',
+        subcategoryId: 'sub_exp_jajanan',
+        walletId: 'w_tunai',
+        toWalletId: null,
+        amount: 30000,
+        fee: 0,
+        goalId: null,
+        note: 'Jajan',
+        createdAt: '2026-12-06T10:00:00Z',
+      },
+    ];
+
+    const weekly = calculateWeeklyExpenseSummary(txs, refSunday);
+    expect(weekly.startISO).toBe('2026-11-30');
+    expect(weekly.endISO).toBe('2026-12-06');
+    expect(weekly.total).toBe(77500);
+    expect(weekly.todayTotal).toBe(30000);
+    expect(weekly.count).toBe(2);
+  });
+
+  it('scales expense & saving budgets to exact targets and supports clearing to 0', () => {
+    const { categories, subcategories } = createSeedCategories();
+    const expScaled = applyTargetBudgetToType(categories, subcategories, 'expense', 2500000);
+    const savScaled = applyTargetBudgetToType(
+      expScaled.categories,
+      expScaled.subcategories,
+      'saving',
+      1500000
+    );
+    const alloc = calculateZeroBasedAllocation(savScaled.categories, savScaled.subcategories);
+    expect(alloc.expenseBudget).toBe(2500000);
+    expect(alloc.savingBudget).toBe(1500000);
+
+    const cleared = applyTargetBudgetToType(savScaled.categories, savScaled.subcategories, 'expense', 0);
+    const allocCleared = calculateZeroBasedAllocation(cleared.categories, cleared.subcategories);
+    expect(allocCleared.expenseBudget).toBe(0);
+  });
+
+  it('uses updated default wallets (without BNI/DANA/LinkAja/OVO/e-money) and Jajan/Makan/Belanja templates', () => {
+    const walletNames = createSeedWallets().map((w) => w.name);
+    expect(walletNames).not.toContain('BNI');
+    expect(walletNames).not.toContain('DANA');
+    expect(walletNames).not.toContain('LinkAja');
+    expect(walletNames).not.toContain('OVO');
+    expect(walletNames).not.toContain('Mandiri e-money');
+    expect(walletNames).toContain('Jago');
+    expect(walletNames).toContain('Mandiri');
+    expect(walletNames).toContain('GoPay');
+
+    const tplLabels = createSeedTemplates().map((t) => t.label);
+    expect(tplLabels).toEqual(['Jajan', 'Makan', 'Belanja']);
   });
 });
 

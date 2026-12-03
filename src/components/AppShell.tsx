@@ -85,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const toastBanner = toast ? (
-    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-50 animate-sheet-up">
+    <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-50 animate-sheet-up">
       <div className="px-4 py-3 rounded-2xl bg-[var(--mw-surface)] border border-[var(--mw-border)] shadow-xl flex items-center justify-between gap-3 text-xs">
         <span className="text-[var(--mw-text)] font-medium truncate">{toast.text}</span>
         <div className="flex items-center gap-2 shrink-0">
@@ -383,75 +383,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             forceMobile
               ? 'fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[480px] border-x'
               : 'md:hidden fixed bottom-0 inset-x-0'
-          } z-40 border-t border-[var(--mw-border)] bg-[var(--mw-surface)]/95 backdrop-blur-md px-1.5 pt-1.5 pb-safe`}
+          } z-40 border-t border-[var(--mw-border)] bg-[var(--mw-surface)]/95 backdrop-blur-md px-1 pt-1.5 pb-safe`}
         >
-          <div className="flex items-end justify-between max-w-md mx-auto">
-            <div className="flex-1 grid grid-cols-2">
-              <MobileNavLink href="/" label="Beranda" icon={Home} active={pathname === '/'} />
-              <MobileNavLink
-                href="/transactions"
-                label="Transaksi"
-                icon={ArrowLeftRight}
-                active={pathname.startsWith('/transactions')}
-              />
-            </div>
-
-            {/* Center Side-by-Side Buttons: + Catat & Scan Struk */}
-            <div className="shrink-0 flex items-end gap-1.5 px-1">
-              <button
-                type="button"
-                onClick={() => openQuickInput({ mode: 'create' })}
-                aria-label="Tambah Transaksi"
-                className="flex flex-col items-center justify-center gap-0.5 py-1 active:scale-95 transition cursor-pointer"
-              >
-                <span
-                  className="w-11 h-10 -mt-4 rounded-2xl text-white flex items-center justify-center shadow-lg"
-                  style={{
-                    background: 'linear-gradient(135deg, #0d9488 0%, #059669 100%)',
-                  }}
-                >
-                  <Plus className="w-5 h-5" />
-                </span>
-                <span className="text-[10px] font-semibold text-[var(--mw-primary)]">Catat</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={openReceiptScanner}
-                aria-label="Scan Struk AI"
-                className="flex flex-col items-center justify-center gap-0.5 py-1 active:scale-95 transition cursor-pointer"
-              >
-                <span
-                  className="w-11 h-10 -mt-4 rounded-2xl flex items-center justify-center shadow-lg border"
-                  style={{
-                    background: 'var(--mw-surface-2)',
-                    borderColor: 'var(--mw-primary)',
-                    color: 'var(--mw-primary)',
-                  }}
-                >
-                  <Camera className="w-5 h-5" />
-                </span>
-                <span className="text-[10px] font-semibold text-[var(--mw-primary)]">Scan</span>
-              </button>
-            </div>
-
-            <div className="flex-1 grid grid-cols-2">
-              <MobileNavLink
-                href="/goals"
-                label="Goals"
-                icon={Target}
-                active={pathname.startsWith('/goals')}
-              />
-
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                className="flex flex-col items-center justify-center gap-0.5 py-1 text-[var(--mw-text-muted)] cursor-pointer"
-              >
-                <Menu className="w-5 h-5" />
-                <span className="text-[11px] font-medium">Menu</span>
-              </button>
-            </div>
+          <div className="grid grid-cols-6 items-center max-w-md mx-auto">
+            <MobileNavLink href="/" label="Beranda" icon={Home} active={pathname === '/'} />
+            <MobileNavLink
+              href="/transactions"
+              label="Transaksi"
+              icon={ArrowLeftRight}
+              active={pathname.startsWith('/transactions')}
+            />
+            <button
+              type="button"
+              onClick={() => openQuickInput({ mode: 'create' })}
+              aria-label="Tambah Transaksi"
+              className="flex flex-col items-center justify-center gap-0.5 py-1 text-[var(--mw-primary)] active:scale-95 transition cursor-pointer"
+            >
+              <Plus className="w-5 h-5" />
+              <span className="text-[11px] font-semibold">Catat</span>
+            </button>
+            <button
+              type="button"
+              onClick={openReceiptScanner}
+              aria-label="Scan Struk AI"
+              className="flex flex-col items-center justify-center gap-0.5 py-1 text-[var(--mw-primary)] active:scale-95 transition cursor-pointer"
+            >
+              <Camera className="w-5 h-5" />
+              <span className="text-[11px] font-semibold">Scan</span>
+            </button>
+            <MobileNavLink
+              href="/goals"
+              label="Goals"
+              icon={Target}
+              active={pathname.startsWith('/goals')}
+            />
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 py-1 text-[var(--mw-text-muted)] cursor-pointer"
+            >
+              <Menu className="w-5 h-5" />
+              <span className="text-[11px] font-medium">Menu</span>
+            </button>
           </div>
         </nav>
       )}

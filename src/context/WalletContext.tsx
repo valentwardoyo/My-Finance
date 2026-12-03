@@ -12,6 +12,7 @@ import React, {
 import { applyThreeMonthDummyData, clearDummyData } from '@/lib/dummyData';
 import {
   advanceRecurringDate,
+  applyTargetBudgetToType,
   calculateNetWorth,
   calculatePeriodSummary,
   calculateWalletBalances,
@@ -49,6 +50,7 @@ import type {
   InvestmentProduct,
   PeriodPreset,
   PeriodSummary,
+  QuickTemplate,
   RecurringRule,
   SheetsSyncConfig,
   Subcategory,
@@ -135,6 +137,7 @@ interface WalletContextValue {
   reconcileWallet: (walletId: string, actualBalance: number, note?: string) => void;
   updateWallet: (wallet: Wallet) => void;
   addWallet: (wallet: Omit<Wallet, 'id' | 'sortOrder'>) => void;
+  deleteWallet: (walletId: string) => void;
   updateOpeningBalances: (balances: Record<string, number>) => void;
   addCategory: (
     type: Category['type'],
@@ -143,6 +146,7 @@ interface WalletContextValue {
     icon?: string,
     color?: string
   ) => void;
+  deleteCategory: (categoryId: string) => void;
   updateCategoryCap: (categoryId: string, cap: number | null) => void;
   updateSubcategoryBudget: (subcategoryId: string, budget: number | null) => void;
   addSubcategory: (
@@ -151,6 +155,11 @@ interface WalletContextValue {
     monthlyBudget: number | null,
     aliases?: string[]
   ) => void;
+  deleteSubcategory: (subcategoryId: string) => void;
+  applyTargetBudget: (type: 'expense' | 'saving', targetAmount: number) => void;
+  addTemplate: (tpl: Omit<QuickTemplate, 'id'>) => void;
+  updateTemplate: (tpl: QuickTemplate) => void;
+  deleteTemplate: (tplId: string) => void;
   addGoal: (goal: Omit<Goal, 'id' | 'priority' | 'status'>) => void;
   updateGoal: (goal: Goal) => void;
   deleteGoal: (goalId: string) => void;
@@ -859,11 +868,68 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         getSupabaseBrowserClient()
           ?.from('wallets')
           .insert(mapWalletToDb(wallet, cloudUserId))
-          .then(() => {});
+          .then(({ error }) => reportCloudWriteError('wallet baru', error));
       }
       showToast(`Wallet "${wallet.name}" ditambahkan`);
     },
-    [authMode, cloudUserId, commitDataset, dataset.wallets.length, showToast]
+    [authMode, cloudUserId, commitDataset, dataset.wallets.length, reportCloudWriteError, showToast]
+  );
+
+  const deleteWallet = useCallback(
+    (walletId: string) => {
+      const target = dataset.wallets.find((w) => w.id === walletId);
+      if (!target) return;
+
+      const hasTx = dataset.transactions.some(
+        (t) => t.walletId === walletId || t.toWalletId === walletId
+      );
+      const hasRecurring = dataset.recurringRules.some(
+        (r) => r.walletId === walletId || r.toWalletId === walletId
+      );
+
+      if (hasTx || hasRecurring) {
+        commitDataset((prev) => ({
+          ...prev,
+          wallets: prev.wallets.map((w) =>
+            w.id === walletId ? { ...w, archived: true } : w
+          ),
+        }));
+        if (authMode === 'supabase' && cloudUserId) {
+          getSupabaseBrowserClient()
+            ?.from('wallets')
+            .update({ archived: true })
+            .eq('id', walletId)
+            .then(({ error }) => reportCloudWriteError('arsip wallet', error));
+        }
+        showToast(`"${target.name}" diarsipkan karena memiliki riwayat transaksi`);
+        return;
+      }
+
+      commitDataset((prev) => ({
+        ...prev,
+        wallets: prev.wallets.filter((w) => w.id !== walletId),
+        investmentProducts: prev.investmentProducts.filter((p) => p.walletId !== walletId),
+        valuations: prev.valuations.filter((v) => v.walletId !== walletId),
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('wallets')
+          .delete()
+          .eq('id', walletId)
+          .then(({ error }) => reportCloudWriteError('hapus wallet', error));
+      }
+      showToast(`Wallet "${target.name}" dihapus`);
+    },
+    [
+      authMode,
+      cloudUserId,
+      commitDataset,
+      dataset.recurringRules,
+      dataset.transactions,
+      dataset.wallets,
+      reportCloudWriteError,
+      showToast,
+    ]
   );
 
   const updateOpeningBalances = useCallback(
@@ -985,10 +1051,52 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           ?.from('categories')
           .update({ budget_cap: cap })
           .eq('id', categoryId)
-          .then(() => {});
+          .then(({ error }) => reportCloudWriteError('plafon kategori', error));
       }
     },
-    [authMode, cloudUserId, commitDataset]
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError]
+  );
+
+  const deleteCategory = useCallback(
+    (categoryId: string) => {
+      const cat = dataset.categories.find((c) => c.id === categoryId);
+      if (!cat) return;
+      const childSubIds = new Set(
+        dataset.subcategories.filter((s) => s.categoryId === categoryId).map((s) => s.id)
+      );
+      commitDataset((prev) => ({
+        ...prev,
+        categories: prev.categories.filter((c) => c.id !== categoryId),
+        subcategories: prev.subcategories.filter((s) => s.categoryId !== categoryId),
+        transactions: prev.transactions.map((t) =>
+          t.subcategoryId && childSubIds.has(t.subcategoryId)
+            ? { ...t, subcategoryId: null }
+            : t
+        ),
+        goals: prev.goals.map((g) =>
+          g.subcategoryId && childSubIds.has(g.subcategoryId)
+            ? { ...g, subcategoryId: null }
+            : g
+        ),
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('categories')
+          .delete()
+          .eq('id', categoryId)
+          .then(({ error }) => reportCloudWriteError('hapus kategori', error));
+      }
+      showToast(`Kategori "${cat.name}" dihapus`);
+    },
+    [
+      authMode,
+      cloudUserId,
+      commitDataset,
+      dataset.categories,
+      dataset.subcategories,
+      reportCloudWriteError,
+      showToast,
+    ]
   );
 
   const updateSubcategoryBudget = useCallback(
@@ -1004,10 +1112,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           ?.from('subcategories')
           .update({ monthly_budget: budget })
           .eq('id', subcategoryId)
-          .then(() => {});
+          .then(({ error }) => reportCloudWriteError('budget sub-kategori', error));
       }
     },
-    [authMode, cloudUserId, commitDataset]
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError]
   );
 
   const addSubcategory = useCallback(
@@ -1040,11 +1148,151 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             archived: false,
             sort_order: sub.sortOrder,
           })
-          .then(() => {});
+          .then(({ error }) => reportCloudWriteError('sub-kategori', error));
       }
       showToast(`Sub-kategori "${sub.name}" ditambahkan`);
     },
-    [authMode, cloudUserId, commitDataset, dataset.subcategories, showToast]
+    [authMode, cloudUserId, commitDataset, dataset.subcategories, reportCloudWriteError, showToast]
+  );
+
+  const deleteSubcategory = useCallback(
+    (subcategoryId: string) => {
+      const sub = dataset.subcategories.find((s) => s.id === subcategoryId);
+      if (!sub) return;
+      commitDataset((prev) => ({
+        ...prev,
+        subcategories: prev.subcategories.filter((s) => s.id !== subcategoryId),
+        transactions: prev.transactions.map((t) =>
+          t.subcategoryId === subcategoryId ? { ...t, subcategoryId: null } : t
+        ),
+        goals: prev.goals.map((g) =>
+          g.subcategoryId === subcategoryId ? { ...g, subcategoryId: null } : g
+        ),
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('subcategories')
+          .delete()
+          .eq('id', subcategoryId)
+          .then(({ error }) => reportCloudWriteError('hapus sub-kategori', error));
+      }
+      showToast(`Sub-kategori "${sub.name}" dihapus`);
+    },
+    [authMode, cloudUserId, commitDataset, dataset.subcategories, reportCloudWriteError, showToast]
+  );
+
+  const applyTargetBudget = useCallback(
+    (type: 'expense' | 'saving', targetAmount: number) => {
+      const { categories: nextCats, subcategories: nextSubs } = applyTargetBudgetToType(
+        dataset.categories,
+        dataset.subcategories,
+        type,
+        targetAmount
+      );
+      const changedCats = nextCats.filter((c, i) => c.budgetCap !== dataset.categories[i]?.budgetCap);
+      const changedSubs = nextSubs.filter(
+        (s, i) => s.monthlyBudget !== dataset.subcategories[i]?.monthlyBudget
+      );
+
+      commitDataset((prev) => {
+        const res = applyTargetBudgetToType(prev.categories, prev.subcategories, type, targetAmount);
+        return {
+          ...prev,
+          categories: res.categories,
+          subcategories: res.subcategories,
+        };
+      });
+
+      if (authMode === 'supabase' && cloudUserId) {
+        const supabase = getSupabaseBrowserClient();
+        if (supabase && (changedCats.length > 0 || changedSubs.length > 0)) {
+          Promise.all([
+            ...changedCats.map((c) =>
+              supabase.from('categories').update({ budget_cap: c.budgetCap }).eq('id', c.id)
+            ),
+            ...changedSubs.map((s) =>
+              supabase
+                .from('subcategories')
+                .update({ monthly_budget: s.monthlyBudget })
+                .eq('id', s.id)
+            ),
+          ]).then((results) => {
+            const firstErr = results.find((r) => r.error)?.error;
+            reportCloudWriteError('budget awal', firstErr);
+          });
+        }
+      }
+    },
+    [
+      authMode,
+      cloudUserId,
+      commitDataset,
+      dataset.categories,
+      dataset.subcategories,
+      reportCloudWriteError,
+    ]
+  );
+
+  const addTemplate = useCallback(
+    (input: Omit<QuickTemplate, 'id'>) => {
+      const tpl: QuickTemplate = { ...input, id: generateUUID() };
+      const sortOrder = dataset.templates.length + 1;
+      commitDataset((prev) => ({
+        ...prev,
+        templates: [...prev.templates, tpl],
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('templates')
+          .insert({
+            id: tpl.id,
+            owner_id: cloudUserId,
+            name: tpl.label,
+            payload: tpl,
+            sort_order: sortOrder,
+          })
+          .then(({ error }) => reportCloudWriteError('quick akses', error));
+      }
+      showToast(`Quick akses "${tpl.label}" ditambahkan`);
+    },
+    [authMode, cloudUserId, commitDataset, dataset.templates.length, reportCloudWriteError, showToast]
+  );
+
+  const updateTemplate = useCallback(
+    (tpl: QuickTemplate) => {
+      commitDataset((prev) => ({
+        ...prev,
+        templates: prev.templates.map((t) => (t.id === tpl.id ? tpl : t)),
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('templates')
+          .update({ name: tpl.label, payload: tpl })
+          .eq('id', tpl.id)
+          .then(({ error }) => reportCloudWriteError('quick akses', error));
+      }
+      showToast(`Quick akses "${tpl.label}" diperbarui`);
+    },
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError, showToast]
+  );
+
+  const deleteTemplate = useCallback(
+    (tplId: string) => {
+      const target = dataset.templates.find((t) => t.id === tplId);
+      commitDataset((prev) => ({
+        ...prev,
+        templates: prev.templates.filter((t) => t.id !== tplId),
+      }));
+      if (authMode === 'supabase' && cloudUserId) {
+        getSupabaseBrowserClient()
+          ?.from('templates')
+          .delete()
+          .eq('id', tplId)
+          .then(({ error }) => reportCloudWriteError('hapus quick akses', error));
+      }
+      if (target) showToast(`Quick akses "${target.label}" dihapus`);
+    },
+    [authMode, cloudUserId, commitDataset, dataset.templates, reportCloudWriteError, showToast]
   );
 
   const syncGoalWalletPrefs = useCallback(
@@ -1844,11 +2092,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     reconcileWallet,
     updateWallet,
     addWallet,
+    deleteWallet,
     updateOpeningBalances,
     addCategory,
+    deleteCategory,
     updateCategoryCap,
     updateSubcategoryBudget,
     addSubcategory,
+    deleteSubcategory,
+    applyTargetBudget,
+    addTemplate,
+    updateTemplate,
+    deleteTemplate,
     addGoal,
     updateGoal,
     deleteGoal,

@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  CalendarRange,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -13,7 +14,6 @@ import {
   PiggyBank,
   Plus,
   Sparkles,
-  TrendingUp,
   X,
 } from 'lucide-react';
 import {
@@ -34,6 +34,7 @@ import {
   buildMonthlyTrend,
   calculateCategoryBudgets,
   calculateGoalProgress,
+  calculateWeeklyExpenseSummary,
   formatDateID,
   formatIDR,
   formatIDRCompact,
@@ -80,9 +81,19 @@ export function DashboardView() {
   // Donut drill-down state: null = top-level categories, string = specific categoryId
   const [drillCatId, setDrillCatId] = useState<string | null>(null);
 
-  const bibitSummary = useMemo(
-    () => visibleWalletBalances.find((b) => b.wallet.group === 'investment') ?? null,
-    [visibleWalletBalances]
+  const investmentSummary = useMemo(() => {
+    const invWallets = visibleWalletBalances.filter((b) => b.wallet.group === 'investment');
+    if (invWallets.length === 0) return null;
+    const costBasis = invWallets.reduce((s, b) => s + b.costBasis, 0);
+    const balance = invWallets.reduce((s, b) => s + b.balance, 0);
+    const unrealizedGain = balance - costBasis;
+    const unrealizedGainPct = costBasis > 0 ? (unrealizedGain / costBasis) * 100 : null;
+    return { costBasis, balance, unrealizedGain, unrealizedGainPct };
+  }, [visibleWalletBalances]);
+
+  const weeklyExpense = useMemo(
+    () => calculateWeeklyExpenseSummary(dataset.transactions, nowDate),
+    [dataset.transactions, nowDate]
   );
 
   const aiReport = useMemo(() => generateFinancialInsights(dataset, nowDate), [dataset, nowDate]);
@@ -294,11 +305,11 @@ export function DashboardView() {
             </div>
             <Link href="/wallets" className="group min-w-0">
               <div className="text-xs text-emerald-100/75 flex items-center gap-1.5 flex-wrap">
-                <span>Investasi (Bibit)</span>
-                {bibitSummary && bibitSummary.unrealizedGainPct !== null && (
+                <span>Investasi</span>
+                {investmentSummary && investmentSummary.unrealizedGainPct !== null && (
                   <span className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold">
-                    {bibitSummary.unrealizedGain >= 0 ? '+' : ''}
-                    {bibitSummary.unrealizedGainPct.toFixed(1).replace('.', ',')}%
+                    {investmentSummary.unrealizedGain >= 0 ? '+' : ''}
+                    {investmentSummary.unrealizedGainPct.toFixed(1).replace('.', ',')}%
                   </span>
                 )}
               </div>
@@ -371,25 +382,31 @@ export function DashboardView() {
 
           <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">Net Cashflow</span>
+              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">
+                Pengeluaran Mingguan
+              </span>
               <span
                 className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                style={{ background: 'var(--mw-primary-soft)', color: 'var(--mw-primary)' }}
+                style={{ background: 'var(--mw-expense-soft)', color: 'var(--mw-expense)' }}
               >
-                <TrendingUp className="w-4 h-4" />
+                <CalendarRange className="w-4 h-4" />
               </span>
             </div>
             <div className="mt-3 min-w-0">
               <div
                 className="text-base sm:text-xl font-bold tab-num truncate"
                 style={{
-                  color:
-                    periodSummary.netCashflow >= 0 ? 'var(--mw-text)' : 'var(--mw-expense)',
+                  color: weeklyExpense.total > 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
                 }}
               >
-                {formatIDR(periodSummary.netCashflow, privacy)}
+                {formatIDR(weeklyExpense.total, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">Income − Expense</div>
+              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate tab-num">
+                Sen–Min · {weeklyExpense.count} tx
+                {weeklyExpense.todayTotal > 0
+                  ? ` · Hari ini ${formatIDRCompact(weeklyExpense.todayTotal, privacy)}`
+                  : ''}
+              </div>
             </div>
           </div>
         </div>

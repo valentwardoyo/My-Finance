@@ -9,6 +9,7 @@ import {
   FolderPlus,
   Pencil,
   Plus,
+  Trash2,
   X,
 } from 'lucide-react';
 import { DynamicIcon } from '@/components/IconMap';
@@ -44,9 +45,11 @@ export function BudgetView() {
     periodLabel,
     periodTransactions,
     addCategory,
+    deleteCategory,
     updateCategoryCap,
     updateSubcategoryBudget,
     addSubcategory,
+    deleteSubcategory,
   } = useWallet();
 
   const privacy = dataset.profile.privacyMode;
@@ -56,6 +59,10 @@ export function BudgetView() {
     kind: 'cat' | 'sub';
     id: string;
     value: string;
+  } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: 'cat' | 'sub';
+    id: string;
   } | null>(null);
 
   // Add Category Modal
@@ -375,17 +382,52 @@ export function BudgetView() {
                         <button
                           type="button"
                           title="Ubah plafon kategori"
-                          onClick={() =>
+                          onClick={() => {
+                            setConfirmDelete(null);
                             setEditingTarget({
                               kind: 'cat',
                               id: cat.id,
                               value: cat.budgetCap ? String(cat.budgetCap) : '',
-                            })
-                          }
+                            });
+                          }}
                           className="p-1.5 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
+                        {confirmDelete?.kind === 'cat' && confirmDelete.id === cat.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteCategory(cat.id);
+                                setConfirmDelete(null);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDelete(null)}
+                              className="px-1.5 py-1 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] text-[11px] cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            title="Hapus kategori"
+                            aria-label={`Hapus kategori ${cat.name}`}
+                            onClick={() => {
+                              setEditingTarget(null);
+                              setConfirmDelete({ kind: 'cat', id: cat.id });
+                            }}
+                            className="p-1.5 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>
@@ -459,17 +501,52 @@ export function BudgetView() {
                               <button
                                 type="button"
                                 title="Ubah budget sub-kategori"
-                                onClick={() =>
+                                onClick={() => {
+                                  setConfirmDelete(null);
                                   setEditingTarget({
                                     kind: 'sub',
                                     id: sub.id,
                                     value: sub.monthlyBudget ? String(sub.monthlyBudget) : '',
-                                  })
-                                }
+                                  });
+                                }}
                                 className="p-1 rounded-lg hover:bg-[var(--mw-surface-3)] text-[var(--mw-text-dim)] hover:text-[var(--mw-text)] cursor-pointer"
                               >
                                 <Pencil className="w-3 h-3" />
                               </button>
+                              {confirmDelete?.kind === 'sub' && confirmDelete.id === sub.id ? (
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      deleteSubcategory(sub.id);
+                                      setConfirmDelete(null);
+                                    }}
+                                    className="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-semibold cursor-pointer"
+                                  >
+                                    Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDelete(null)}
+                                    className="px-1.5 py-0.5 rounded bg-[var(--mw-surface)] text-[var(--mw-text-muted)] text-[10px] cursor-pointer"
+                                  >
+                                    Batal
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  title="Hapus sub-kategori"
+                                  aria-label={`Hapus sub-kategori ${sub.name}`}
+                                  onClick={() => {
+                                    setEditingTarget(null);
+                                    setConfirmDelete({ kind: 'sub', id: sub.id });
+                                  }}
+                                  className="p-1 rounded-lg hover:bg-[var(--mw-surface-3)] text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

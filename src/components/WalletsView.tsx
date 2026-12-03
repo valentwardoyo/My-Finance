@@ -53,6 +53,7 @@ export function WalletsView() {
     addValuation,
     addWallet,
     updateWallet,
+    deleteWallet,
     addInvestmentProduct,
     updateInvestmentProduct,
     updateProductMarketValue,
@@ -66,6 +67,7 @@ export function WalletsView() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('wallet');
   });
+  const [confirmDeleteWalletId, setConfirmDeleteWalletId] = useState<string | null>(null);
   const [reconcileInput, setReconcileInput] = useState('');
   const [valuationInput, setValuationInput] = useState('');
   const [showAddWallet, setShowAddWallet] = useState(false);
@@ -75,9 +77,11 @@ export function WalletsView() {
   const [newGroup, setNewGroup] = useState<WalletGroup>('bank');
   const [newOpening, setNewOpening] = useState('');
 
-  // Bibit Multi-Product Portfolio state
+  // Investment Multi-Platform & Multi-Product Portfolio state
+  const [selectedInvWalletId, setSelectedInvWalletId] = useState<string>('all');
   const [showProductModal, setShowProductModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<InvestmentProduct | null>(null);
+  const [prodWalletId, setProdWalletId] = useState('');
   const [prodName, setProdName] = useState('');
   const [prodClass, setProdClass] = useState<InvestmentAssetClass>('sbn');
   const [prodGoalId, setProdGoalId] = useState<string>('');
@@ -86,35 +90,66 @@ export function WalletsView() {
   const [quickValProdId, setQuickValProdId] = useState<string | null>(null);
   const [quickValInput, setQuickValInput] = useState('');
 
-  const bibitWallet = useMemo(
-    () => dataset.wallets.find((w) => w.group === 'investment') ?? null,
-    [dataset.wallets]
+  const investmentWallets = useMemo(
+    () => visibleWalletBalances.filter((b) => b.wallet.group === 'investment'),
+    [visibleWalletBalances]
   );
-  const bibitBalance = useMemo(
-    () => (bibitWallet ? walletBalances.find((b) => b.wallet.id === bibitWallet.id) ?? null : null),
-    [bibitWallet, walletBalances]
-  );
-  const bibitProducts = useMemo(
+  const effectiveInvWalletId =
+    selectedInvWalletId !== 'all' &&
+    investmentWallets.some((b) => b.wallet.id === selectedInvWalletId)
+      ? selectedInvWalletId
+      : 'all';
+
+  const investmentSummary = useMemo(() => {
+    const scope =
+      effectiveInvWalletId === 'all'
+        ? investmentWallets
+        : investmentWallets.filter((b) => b.wallet.id === effectiveInvWalletId);
+    const costBasis = scope.reduce((s, b) => s + b.costBasis, 0);
+    const balance = scope.reduce((s, b) => s + b.balance, 0);
+    const unrealizedGain = balance - costBasis;
+    const unrealizedGainPct = costBasis > 0 ? (unrealizedGain / costBasis) * 100 : null;
+    return { costBasis, balance, unrealizedGain, unrealizedGainPct };
+  }, [effectiveInvWalletId, investmentWallets]);
+
+  const activeInvWalletIds = useMemo(
     () =>
-      bibitWallet
-        ? dataset.investmentProducts
-            .filter((p) => p.walletId === bibitWallet.id)
-            .sort((a, b) => a.sortOrder - b.sortOrder)
-        : [],
-    [bibitWallet, dataset.investmentProducts]
+      new Set(
+        effectiveInvWalletId === 'all'
+          ? investmentWallets.map((b) => b.wallet.id)
+          : [effectiveInvWalletId]
+      ),
+    [effectiveInvWalletId, investmentWallets]
   );
-  const bibitHistory = useMemo(
+
+  const visibleProducts = useMemo(
     () =>
-      bibitWallet
+      dataset.investmentProducts
+        .filter((p) => activeInvWalletIds.has(p.walletId))
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [activeInvWalletIds, dataset.investmentProducts]
+  );
+
+  const primaryInvWallet = useMemo(
+    () =>
+      (effectiveInvWalletId !== 'all'
+        ? investmentWallets.find((b) => b.wallet.id === effectiveInvWalletId)?.wallet
+        : investmentWallets[0]?.wallet) ?? null,
+    [effectiveInvWalletId, investmentWallets]
+  );
+
+  const invHistory = useMemo(
+    () =>
+      primaryInvWallet
         ? buildBibitHistorySeries(
-            bibitWallet,
+            primaryInvWallet,
             dataset.valuations,
             dataset.transactions,
             dataset.investmentProducts,
             nowDate
           )
         : [],
-    [bibitWallet, dataset.investmentProducts, dataset.transactions, dataset.valuations, nowDate]
+    [primaryInvWallet, dataset.investmentProducts, dataset.transactions, dataset.valuations, nowDate]
   );
 
   const selectedBalance = useMemo(
@@ -201,8 +236,9 @@ export function WalletsView() {
 
   const openCreateProduct = () => {
     setEditingProduct(null);
+    setProdWalletId(primaryInvWallet?.id ?? investmentWallets[0]?.wallet.id ?? '');
     setProdName('');
-    setProdClass('sbn');
+    setProdClass('saham');
     setProdGoalId(dataset.goals.find((g) => g.isShared)?.id ?? '');
     setProdInvested('');
     setProdMarket('');
@@ -211,6 +247,7 @@ export function WalletsView() {
 
   const openEditProduct = (prod: InvestmentProduct) => {
     setEditingProduct(prod);
+    setProdWalletId(prod.walletId);
     setProdName(prod.name);
     setProdClass(prod.assetClass);
     setProdGoalId(prod.goalId ?? '');
@@ -221,12 +258,14 @@ export function WalletsView() {
 
   const handleProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!bibitWallet || !prodName.trim()) return;
+    const targetWalletId = prodWalletId || primaryInvWallet?.id;
+    if (!targetWalletId || !prodName.trim()) return;
     const inv = parseAmountExpression(prodInvested).value;
     const mkt = prodMarket.trim() ? parseAmountExpression(prodMarket).value : inv;
     if (editingProduct) {
       updateInvestmentProduct({
         ...editingProduct,
+        walletId: targetWalletId,
         name: prodName.trim(),
         assetClass: prodClass,
         goalId: prodGoalId || null,
@@ -236,7 +275,7 @@ export function WalletsView() {
       });
     } else {
       addInvestmentProduct({
-        walletId: bibitWallet.id,
+        walletId: targetWalletId,
         goalId: prodGoalId || null,
         name: prodName.trim(),
         assetClass: prodClass,
@@ -257,7 +296,7 @@ export function WalletsView() {
     setQuickValInput('');
   };
 
-  const bibitTotalMarket = bibitProducts.reduce((s, p) => s + p.marketValue, 0);
+  const invTotalMarket = visibleProducts.reduce((s, p) => s + p.marketValue, 0);
 
   return (
     <div className="space-y-5">
@@ -265,14 +304,14 @@ export function WalletsView() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl md:text-2xl font-bold tracking-tight text-[var(--mw-text)]">
-            Dompet &amp; Portofolio Bibit
+            Dompet &amp; Portofolio Investasi
           </h1>
           <p className="text-xs text-[var(--mw-text-muted)]">
-            Saldo otomatis tiap dompet serta nilai pasar multi-produk Bibit (PU, Obligasi, Reksa Saham, Saham, SBN)
+            Saldo otomatis tiap dompet serta nilai pasar portofolio investasi (Stockbit, Pluang, Bibit, dll.)
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => openQuickInput({ mode: 'create', type: 'transfer' })}
@@ -284,7 +323,10 @@ export function WalletsView() {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddWallet(true)}
+            onClick={() => {
+              setNewGroup('bank');
+              setShowAddWallet(true);
+            }}
             className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--mw-surface)] hover:bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -309,23 +351,23 @@ export function WalletsView() {
         </div>
         <div className="mw-card rounded-2xl p-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-[var(--mw-text-muted)]">Nilai Pasar Bibit</span>
-            {bibitBalance && bibitBalance.unrealizedGainPct !== null && (
+            <span className="text-xs text-[var(--mw-text-muted)]">Nilai Pasar Investasi</span>
+            {investmentSummary.unrealizedGainPct !== null && (
               <span
                 className="text-xs font-bold tab-num px-2 py-0.5 rounded-full"
                 style={{
                   background:
-                    bibitBalance.unrealizedGain >= 0
+                    investmentSummary.unrealizedGain >= 0
                       ? 'var(--mw-income-soft)'
                       : 'var(--mw-expense-soft)',
                   color:
-                    bibitBalance.unrealizedGain >= 0
+                    investmentSummary.unrealizedGain >= 0
                       ? 'var(--mw-income)'
                       : 'var(--mw-expense)',
                 }}
               >
-                {bibitBalance.unrealizedGain >= 0 ? '+' : ''}
-                {bibitBalance.unrealizedGainPct.toFixed(2).replace('.', ',')}%
+                {investmentSummary.unrealizedGain >= 0 ? '+' : ''}
+                {investmentSummary.unrealizedGainPct.toFixed(2).replace('.', ',')}%
               </span>
             )}
           </div>
@@ -335,22 +377,33 @@ export function WalletsView() {
         </div>
       </div>
 
-      {/* Dedicated Bibit Multi-Product Portfolio & Market Valuation Panel */}
-      {bibitWallet && bibitBalance && (
-        <section className="mw-card rounded-3xl p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="space-y-0.5">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[var(--mw-primary)]" />
-                <h2 className="text-base font-bold text-[var(--mw-text)]">
-                  Portofolio &amp; Nilai Pasar Bibit ({bibitProducts.length} Produk)
-                </h2>
-              </div>
-              <p className="text-xs text-[var(--mw-text-muted)]">
-                Catat modal setor &amp; update nilai pasar per produk (PU, Obligasi, Reksa Saham, Saham, SBN, atau produk baru)
-              </p>
-            </div>
+      {/* Multi-Platform Investment Portfolio & Market Valuation Panel */}
+      <section className="mw-card rounded-3xl p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-0.5">
             <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[var(--mw-primary)]" />
+              <h2 className="text-base font-bold text-[var(--mw-text)]">
+                Portofolio &amp; Platform Investasi ({investmentWallets.length} Platform · {visibleProducts.length} Produk)
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--mw-text-muted)]">
+              Tambah atau hapus platform investasi (Stockbit, Pluang, Bibit, dll.) serta kelola produk &amp; nilai pasarnya
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNewGroup('investment');
+                setShowAddWallet(true);
+              }}
+              className="px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[var(--mw-primary)]" />
+              <span>Tambah Investasi</span>
+            </button>
+            {investmentWallets.length > 0 && (
               <button
                 type="button"
                 onClick={openCreateProduct}
@@ -360,271 +413,358 @@ export function WalletsView() {
                 <Plus className="w-3.5 h-3.5" />
                 <span>Tambah Produk</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setSelectedWalletId(bibitWallet.id)}
-                className="px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] cursor-pointer"
-              >
-                Mutasi Bibit
-              </button>
-            </div>
+            )}
           </div>
+        </div>
 
-          {/* Bibit Top KPIs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-            <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
-              <div className="text-[var(--mw-text-muted)]">Total Modal Disetor</div>
-              <div className="text-base font-bold tab-num text-[var(--mw-text)] mt-0.5">
-                {formatIDR(bibitBalance.costBasis, privacy)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
-              <div className="text-[var(--mw-text-muted)]">Total Nilai Pasar</div>
-              <div className="text-base font-bold tab-num text-[var(--mw-primary)] mt-0.5">
-                {formatIDR(bibitBalance.balance, privacy)}
-              </div>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
-              <div className="text-[var(--mw-text-muted)]">Total Untung / Rugi</div>
-              <div
-                className="text-base font-bold tab-num mt-0.5"
-                style={{
-                  color:
-                    bibitBalance.unrealizedGain >= 0 ? 'var(--mw-income)' : 'var(--mw-expense)',
-                }}
-              >
-                {bibitBalance.unrealizedGain >= 0 ? '+' : ''}
-                {formatIDR(bibitBalance.unrealizedGain, privacy)}
-                {bibitBalance.unrealizedGainPct !== null
-                  ? ` (${bibitBalance.unrealizedGain >= 0 ? '+' : ''}${bibitBalance.unrealizedGainPct.toFixed(2).replace('.', ',')}%)`
-                  : ''}
-              </div>
-            </div>
+        {/* Investment Platform Chips (Add / Switch / Delete Platform) */}
+        {investmentWallets.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-xs text-[var(--mw-text-muted)] flex flex-wrap items-center justify-between gap-3">
+            <span>Belum ada platform investasi. Klik &ldquo;Tambah Investasi&rdquo; untuk menambahkan Stockbit, Pluang, atau lainnya.</span>
           </div>
-
-          {/* Allocation Stacked Bar */}
-          {bibitTotalMarket > 0 && (
-            <div className="space-y-1.5">
-              <div className="h-3 rounded-full overflow-hidden flex bg-[var(--mw-surface-2)]">
-                {bibitProducts
-                  .filter((p) => p.marketValue > 0)
-                  .map((p) => (
-                    <div
-                      key={p.id}
-                      style={{
-                        width: `${(p.marketValue / bibitTotalMarket) * 100}%`,
-                        background: p.color,
-                      }}
-                      title={`${p.name}: ${Math.round((p.marketValue / bibitTotalMarket) * 100)}%`}
-                    />
-                  ))}
-              </div>
-              <div className="flex flex-wrap gap-3 text-xs text-[var(--mw-text-muted)]">
-                {bibitProducts
-                  .filter((p) => p.marketValue > 0)
-                  .map((p) => (
-                    <span key={p.id} className="inline-flex items-center gap-1.5">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full"
-                        style={{ background: p.color }}
-                      />
-                      <span>
-                        {p.name}{' '}
-                        <b className="tab-num text-[var(--mw-text)]">
-                          {Math.round((p.marketValue / bibitTotalMarket) * 100)}%
-                        </b>
-                      </span>
-                    </span>
-                  ))}
-              </div>
-            </div>
-          )}
-
-          {/* Chart: Modal Disetor vs Nilai Pasar */}
-          {bibitHistory.length >= 2 && (
-            <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-2">
-              <div className="text-xs font-semibold text-[var(--mw-text-muted)]">
-                Grafik Modal Disetor vs Nilai Pasar Bibit
-              </div>
-              <div className="h-44 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={bibitHistory} margin={{ top: 6, right: 12, left: -10, bottom: 0 }}>
-                    <XAxis
-                      dataKey="label"
-                      tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      tick={{ fill: 'var(--mw-text-dim)', fontSize: 10 }}
-                      axisLine={false}
-                      tickLine={false}
-                      tickFormatter={(v) => formatIDRCompact(Number(v), privacy)}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        background: 'var(--mw-surface)',
-                        border: '1px solid var(--mw-border)',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                      }}
-                      formatter={(val, name) => [
-                        formatIDR(Number(val ?? 0), privacy),
-                        name === 'marketValue' ? 'Nilai Pasar' : 'Modal Disetor',
-                      ]}
-                    />
-                    <Legend
-                      wrapperStyle={{ fontSize: '11px' }}
-                      formatter={(v) => (v === 'marketValue' ? 'Nilai Pasar' : 'Modal Disetor')}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="invested"
-                      stroke="#94a3b8"
-                      strokeWidth={2}
-                      strokeDasharray="4 4"
-                      dot={{ r: 3 }}
-                    />
-                    <Line
-                      type="monotone"
-                      dataKey="marketValue"
-                      stroke="#10b981"
-                      strokeWidth={2.5}
-                      dot={{ r: 3.5 }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-          )}
-
-          {/* Product Breakdown Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
-            {bibitProducts.map((p) => {
-              const gain = p.marketValue - p.investedAmount;
-              const retPct =
-                p.investedAmount > 0 ? (gain / p.investedAmount) * 100 : null;
-              const goal = p.goalId ? dataset.goals.find((g) => g.id === p.goalId) : null;
-              const isQuickUpdating = quickValProdId === p.id;
-
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedInvWalletId('all')}
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer transition"
+              style={{
+                background:
+                  effectiveInvWalletId === 'all' ? 'var(--mw-primary-soft)' : 'var(--mw-surface-2)',
+                borderColor:
+                  effectiveInvWalletId === 'all' ? 'var(--mw-primary)' : 'var(--mw-border)',
+                color:
+                  effectiveInvWalletId === 'all' ? 'var(--mw-primary)' : 'var(--mw-text-muted)',
+              }}
+            >
+              Semua ({investmentWallets.length})
+            </button>
+            {investmentWallets.map((b) => {
+              const active = effectiveInvWalletId === b.wallet.id;
+              const isConfirming = confirmDeleteWalletId === b.wallet.id;
               return (
                 <div
-                  key={p.id}
-                  className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-2.5 text-xs"
+                  key={b.wallet.id}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs transition"
+                  style={{
+                    background: active ? 'var(--mw-primary-soft)' : 'var(--mw-surface-2)',
+                    borderColor: active ? 'var(--mw-primary)' : 'var(--mw-border)',
+                  }}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ background: p.color }}
-                        />
-                        <span className="text-sm font-bold text-[var(--mw-text)] truncate">
-                          {p.name}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--mw-surface)] text-[var(--mw-text-muted)]">
-                          {INVESTMENT_ASSET_LABELS[p.assetClass]}
-                        </span>
-                        {goal && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--mw-primary-soft)] text-[var(--mw-primary)] font-medium">
-                            🎯 {goal.name}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditProduct(p)}
-                        title="Edit produk"
-                        className="p-1 rounded-lg bg-[var(--mw-surface)] text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteInvestmentProduct(p.id)}
-                        title="Hapus produk"
-                        className="p-1 rounded-lg bg-[var(--mw-surface)] text-[var(--mw-text-dim)] hover:text-red-400 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-1">
-                    <div>
-                      <div className="text-[11px] text-[var(--mw-text-dim)]">Modal Setor</div>
-                      <div className="font-semibold tab-num text-[var(--mw-text)]">
-                        {formatIDR(p.investedAmount, privacy)}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[11px] text-[var(--mw-text-dim)]">Nilai Pasar</div>
-                      <div className="font-bold tab-num text-[var(--mw-text)]">
-                        {formatIDR(p.marketValue, privacy)}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1.5 border-t border-[var(--mw-border)]">
-                    <span
-                      className="font-semibold tab-num"
-                      style={{
-                        color: gain >= 0 ? 'var(--mw-income)' : 'var(--mw-expense)',
-                      }}
-                    >
-                      {gain >= 0 ? '+' : ''}
-                      {formatIDR(gain, privacy)}
-                      {retPct !== null
-                        ? ` (${gain >= 0 ? '+' : ''}${retPct.toFixed(2).replace('.', ',')}%)`
-                        : ''}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedInvWalletId(b.wallet.id)}
+                    className="font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                    style={{ color: active ? 'var(--mw-primary)' : 'var(--mw-text)' }}
+                  >
+                    <span>{b.wallet.name}</span>
+                    <span className="tab-num text-[11px] opacity-80">
+                      {formatIDRCompact(b.balance, privacy)}
                     </span>
-
+                  </button>
+                  {isConfirming ? (
+                    <span className="inline-flex items-center gap-1 ml-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          deleteWallet(b.wallet.id);
+                          setConfirmDeleteWalletId(null);
+                          if (selectedInvWalletId === b.wallet.id) setSelectedInvWalletId('all');
+                        }}
+                        className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteWalletId(null)}
+                        className="px-1 py-0.5 rounded bg-[var(--mw-surface)] text-[var(--mw-text-muted)] text-[10px] cursor-pointer"
+                      >
+                        Batal
+                      </button>
+                    </span>
+                  ) : (
                     <button
                       type="button"
-                      onClick={() => {
-                        setQuickValProdId(isQuickUpdating ? null : p.id);
-                        setQuickValInput(p.marketValue ? String(p.marketValue) : '');
-                      }}
-                      className="px-2 py-1 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-primary)] font-semibold cursor-pointer"
+                      title={`Hapus platform ${b.wallet.name}`}
+                      onClick={() => setConfirmDeleteWalletId(b.wallet.id)}
+                      className="p-0.5 rounded text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
                     >
-                      Update Pasar
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
-                  </div>
-
-                  {isQuickUpdating && (
-                    <div className="flex gap-1.5 pt-1">
-                      <input
-                        type="text"
-                        autoFocus
-                        value={quickValInput}
-                        onChange={(e) => setQuickValInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') handleQuickMarketSave(p.id);
-                        }}
-                        placeholder="Nilai pasar (mis. 4,5jt)"
-                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-primary)] text-[var(--mw-text)] tab-num focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleQuickMarketSave(p.id)}
-                        className="px-2.5 py-1.5 rounded-lg text-white font-semibold cursor-pointer"
-                        style={{ background: 'var(--mw-primary)' }}
-                      >
-                        Simpan
-                      </button>
-                    </div>
                   )}
                 </div>
               );
             })}
           </div>
-        </section>
-      )}
+        )}
+
+        {/* Investment Top KPIs */}
+        {investmentWallets.length > 0 && (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+                <div className="text-[var(--mw-text-muted)]">Total Modal Disetor</div>
+                <div className="text-base font-bold tab-num text-[var(--mw-text)] mt-0.5">
+                  {formatIDR(investmentSummary.costBasis, privacy)}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+                <div className="text-[var(--mw-text-muted)]">Total Nilai Pasar</div>
+                <div className="text-base font-bold tab-num text-[var(--mw-primary)] mt-0.5">
+                  {formatIDR(investmentSummary.balance, privacy)}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+                <div className="text-[var(--mw-text-muted)]">Total Untung / Rugi</div>
+                <div
+                  className="text-base font-bold tab-num mt-0.5"
+                  style={{
+                    color:
+                      investmentSummary.unrealizedGain >= 0
+                        ? 'var(--mw-income)'
+                        : 'var(--mw-expense)',
+                  }}
+                >
+                  {investmentSummary.unrealizedGain >= 0 ? '+' : ''}
+                  {formatIDR(investmentSummary.unrealizedGain, privacy)}
+                  {investmentSummary.unrealizedGainPct !== null
+                    ? ` (${investmentSummary.unrealizedGain >= 0 ? '+' : ''}${investmentSummary.unrealizedGainPct.toFixed(2).replace('.', ',')}%)`
+                    : ''}
+                </div>
+              </div>
+            </div>
+
+            {/* Allocation Stacked Bar */}
+            {invTotalMarket > 0 && (
+              <div className="space-y-1.5">
+                <div className="h-3 rounded-full overflow-hidden flex bg-[var(--mw-surface-2)]">
+                  {visibleProducts
+                    .filter((p) => p.marketValue > 0)
+                    .map((p) => (
+                      <div
+                        key={p.id}
+                        style={{
+                          width: `${(p.marketValue / invTotalMarket) * 100}%`,
+                          background: p.color,
+                        }}
+                        title={`${p.name}: ${Math.round((p.marketValue / invTotalMarket) * 100)}%`}
+                      />
+                    ))}
+                </div>
+                <div className="flex flex-wrap gap-3 text-xs text-[var(--mw-text-muted)]">
+                  {visibleProducts
+                    .filter((p) => p.marketValue > 0)
+                    .map((p) => (
+                      <span key={p.id} className="inline-flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ background: p.color }}
+                        />
+                        <span>
+                          {p.name}{' '}
+                          <b className="tab-num text-[var(--mw-text)]">
+                            {Math.round((p.marketValue / invTotalMarket) * 100)}%
+                          </b>
+                        </span>
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            {/* Chart: Modal Disetor vs Nilai Pasar */}
+            {invHistory.length >= 2 && primaryInvWallet && (
+              <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-2">
+                <div className="text-xs font-semibold text-[var(--mw-text-muted)]">
+                  Grafik Modal Disetor vs Nilai Pasar ({primaryInvWallet.name})
+                </div>
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={invHistory} margin={{ top: 6, right: 12, left: -10, bottom: 0 }}>
+                      <XAxis
+                        dataKey="label"
+                        tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tick={{ fill: 'var(--mw-text-dim)', fontSize: 10 }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(v) => formatIDRCompact(Number(v), privacy)}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: 'var(--mw-surface)',
+                          border: '1px solid var(--mw-border)',
+                          borderRadius: '12px',
+                          fontSize: '12px',
+                        }}
+                        formatter={(val, name) => [
+                          formatIDR(Number(val ?? 0), privacy),
+                          name === 'marketValue' ? 'Nilai Pasar' : 'Modal Disetor',
+                        ]}
+                      />
+                      <Legend
+                        wrapperStyle={{ fontSize: '11px' }}
+                        formatter={(v) => (v === 'marketValue' ? 'Nilai Pasar' : 'Modal Disetor')}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="invested"
+                        stroke="#94a3b8"
+                        strokeWidth={2}
+                        strokeDasharray="4 4"
+                        dot={{ r: 3 }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="marketValue"
+                        stroke="#10b981"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {/* Product Breakdown Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+              {visibleProducts.map((p) => {
+                const gain = p.marketValue - p.investedAmount;
+                const retPct =
+                  p.investedAmount > 0 ? (gain / p.investedAmount) * 100 : null;
+                const goal = p.goalId ? dataset.goals.find((g) => g.id === p.goalId) : null;
+                const prodWallet = walletById.get(p.walletId);
+                const isQuickUpdating = quickValProdId === p.id;
+
+                return (
+                  <div
+                    key={p.id}
+                    className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            style={{ background: p.color }}
+                          />
+                          <span className="text-sm font-bold text-[var(--mw-text)] truncate">
+                            {p.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                          {prodWallet && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--mw-surface)] font-semibold text-[var(--mw-text)]">
+                              {prodWallet.name}
+                            </span>
+                          )}
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--mw-surface)] text-[var(--mw-text-muted)]">
+                            {INVESTMENT_ASSET_LABELS[p.assetClass]}
+                          </span>
+                          {goal && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-[var(--mw-primary-soft)] text-[var(--mw-primary)] font-medium">
+                              🎯 {goal.name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditProduct(p)}
+                          title="Edit produk"
+                          className="p-1 rounded-lg bg-[var(--mw-surface)] text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteInvestmentProduct(p.id)}
+                          title="Hapus produk"
+                          className="p-1 rounded-lg bg-[var(--mw-surface)] text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div>
+                        <div className="text-[11px] text-[var(--mw-text-dim)]">Modal Setor</div>
+                        <div className="font-semibold tab-num text-[var(--mw-text)]">
+                          {formatIDR(p.investedAmount, privacy)}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[11px] text-[var(--mw-text-dim)]">Nilai Pasar</div>
+                        <div className="font-bold tab-num text-[var(--mw-text)]">
+                          {formatIDR(p.marketValue, privacy)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-[var(--mw-border)]">
+                      <span
+                        className="font-semibold tab-num"
+                        style={{
+                          color: gain >= 0 ? 'var(--mw-income)' : 'var(--mw-expense)',
+                        }}
+                      >
+                        {gain >= 0 ? '+' : ''}
+                        {formatIDR(gain, privacy)}
+                        {retPct !== null
+                          ? ` (${gain >= 0 ? '+' : ''}${retPct.toFixed(2).replace('.', ',')}%)`
+                          : ''}
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQuickValProdId(isQuickUpdating ? null : p.id);
+                          setQuickValInput(p.marketValue ? String(p.marketValue) : '');
+                        }}
+                        className="px-2 py-1 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-primary)] font-semibold cursor-pointer"
+                      >
+                        Update Pasar
+                      </button>
+                    </div>
+
+                    {isQuickUpdating && (
+                      <div className="flex gap-1.5 pt-1">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={quickValInput}
+                          onChange={(e) => setQuickValInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleQuickMarketSave(p.id);
+                          }}
+                          placeholder="Nilai pasar (mis. 4,5jt)"
+                          className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[var(--mw-surface)] border border-[var(--mw-primary)] text-[var(--mw-text)] tab-num focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleQuickMarketSave(p.id)}
+                          className="px-2.5 py-1.5 rounded-lg text-white font-semibold cursor-pointer"
+                          style={{ background: 'var(--mw-primary)' }}
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </section>
 
       {/* Grouped Wallet Cards */}
       <div className="space-y-5">
@@ -647,18 +787,21 @@ export function WalletsView() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {items.map((item) => {
                   const w = item.wallet;
+                  const isConfirmingDel = confirmDeleteWalletId === w.id;
                   return (
-                    <button
+                    <div
                       key={w.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedWalletId(w.id);
-                        setReconcileInput('');
-                        setValuationInput('');
-                      }}
-                      className="mw-card rounded-2xl p-4 text-left hover:border-[var(--mw-primary)] transition cursor-pointer flex items-center justify-between gap-3"
+                      className="mw-card rounded-2xl p-4 hover:border-[var(--mw-primary)] transition flex items-center justify-between gap-2"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedWalletId(w.id);
+                          setReconcileInput('');
+                          setValuationInput('');
+                        }}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
                         <div
                           className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                           style={{ background: `${w.color}22`, color: w.color }}
@@ -675,24 +818,59 @@ export function WalletsView() {
                               {formatIDR(item.unrealizedGain, privacy)}
                             </div>
                           ) : (
-                            <div className="text-xs text-[var(--mw-text-dim)]">
+                            <div className="text-xs text-[var(--mw-text-dim)] truncate">
                               Ketuk untuk mutasi &amp; rekonsiliasi
                             </div>
                           )}
                         </div>
-                      </div>
+                      </button>
 
-                      <div className="text-right shrink-0">
-                        <div
-                          className="text-sm font-bold tab-num"
-                          style={{
-                            color: item.balance < 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
-                          }}
-                        >
-                          {formatIDR(item.balance, privacy)}
+                      <div className="flex items-center gap-2 shrink-0">
+                        <div className="text-right">
+                          <div
+                            className="text-sm font-bold tab-num"
+                            style={{
+                              color: item.balance < 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
+                            }}
+                          >
+                            {formatIDR(item.balance, privacy)}
+                          </div>
                         </div>
+
+                        {isConfirmingDel ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteWallet(w.id);
+                                setConfirmDeleteWalletId(null);
+                                if (selectedWalletId === w.id) setSelectedWalletId(null);
+                              }}
+                              className="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteWalletId(null)}
+                              className="px-1.5 py-1 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] text-[11px] cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            title={`Hapus ${w.name}`}
+                            aria-label={`Hapus dompet ${w.name}`}
+                            onClick={() => setConfirmDeleteWalletId(w.id)}
+                            className="p-1.5 rounded-lg text-[var(--mw-text-dim)] hover:text-red-500 hover:bg-[var(--mw-surface-2)] cursor-pointer transition"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
               </div>
@@ -988,7 +1166,11 @@ export function WalletsView() {
                   required
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Mis. BCA, SeaBank, Flazz"
+                  placeholder={
+                    newGroup === 'investment'
+                      ? 'Mis. Stockbit, Pluang, Bibit'
+                      : 'Mis. BCA, SeaBank, GoPay'
+                  }
                   className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
                 />
               </div>
@@ -1052,7 +1234,7 @@ export function WalletsView() {
           >
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[var(--mw-text)]">
-                {editingProduct ? `Edit Produk: ${editingProduct.name}` : 'Tambah Produk Bibit Baru'}
+                {editingProduct ? `Edit Produk: ${editingProduct.name}` : 'Tambah Produk Investasi'}
               </h2>
               <button
                 type="button"
@@ -1064,6 +1246,23 @@ export function WalletsView() {
             </div>
 
             <div className="space-y-3 text-xs">
+              {investmentWallets.length > 0 && (
+                <div>
+                  <label className="block text-[var(--mw-text-muted)] mb-1">Platform Investasi</label>
+                  <select
+                    value={prodWalletId}
+                    onChange={(e) => setProdWalletId(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)]"
+                  >
+                    {investmentWallets.map((b) => (
+                      <option key={b.wallet.id} value={b.wallet.id}>
+                        {b.wallet.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-[var(--mw-text-muted)] mb-1">Nama Produk</label>
                 <input
