@@ -275,25 +275,25 @@ export function DashboardView() {
       {/* Top Row: Net Worth Hero + 4 KPI Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Hero Net Worth Card */}
-        <div className="lg:col-span-5 mw-hero-gradient rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between shadow-lg">
-          <div className="space-y-1">
+        <div className="lg:col-span-5 mw-hero-gradient rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between shadow-lg min-w-0">
+          <div className="space-y-1 min-w-0">
             <div className="text-xs font-medium text-emerald-100/80 uppercase tracking-wider">
               Net Worth
             </div>
-            <div className="text-3xl sm:text-4xl font-extrabold tab-num tracking-tight">
+            <div className="text-2xl sm:text-4xl font-extrabold tab-num tracking-tight break-words">
               {formatIDR(netWorth.netWorth, privacy)}
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 pt-5 mt-5 border-t border-white/15">
-            <div>
+            <div className="min-w-0">
               <div className="text-xs text-emerald-100/75">Saldo Liquid</div>
-              <div className="text-base font-bold tab-num mt-0.5">
+              <div className="text-sm sm:text-base font-bold tab-num mt-0.5 truncate">
                 {formatIDR(netWorth.liquid, privacy)}
               </div>
             </div>
-            <Link href="/wallets" className="group">
-              <div className="text-xs text-emerald-100/75 flex items-center gap-1.5">
+            <Link href="/wallets" className="group min-w-0">
+              <div className="text-xs text-emerald-100/75 flex items-center gap-1.5 flex-wrap">
                 <span>Investasi (Bibit)</span>
                 {bibitSummary && bibitSummary.unrealizedGainPct !== null && (
                   <span className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold">
@@ -302,7 +302,7 @@ export function DashboardView() {
                   </span>
                 )}
               </div>
-              <div className="text-base font-bold tab-num mt-0.5 group-hover:underline">
+              <div className="text-sm sm:text-base font-bold tab-num mt-0.5 group-hover:underline truncate">
                 {formatIDR(netWorth.investment, privacy)}
               </div>
             </Link>
@@ -311,77 +311,77 @@ export function DashboardView() {
 
         {/* 4 KPI Cards */}
         <div className="lg:col-span-7 grid grid-cols-2 gap-3">
-          <div className="mw-card rounded-2xl p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-medium text-[var(--mw-text-muted)]">Income</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center"
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-income-soft)', color: 'var(--mw-income)' }}
               >
                 <ArrowDownLeft className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3">
-              <div className="text-lg sm:text-xl font-bold tab-num" style={{ color: 'var(--mw-income)' }}>
+            <div className="mt-3 min-w-0">
+              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-income)' }}>
                 {formatIDR(periodSummary.income, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5">{periodLabel}</div>
+              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">{periodLabel}</div>
             </div>
           </div>
 
-          <div className="mw-card rounded-2xl p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
+          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-medium text-[var(--mw-text-muted)]">Expense</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center"
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-expense-soft)', color: 'var(--mw-expense)' }}
               >
                 <ArrowUpRight className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3">
-              <div className="text-lg sm:text-xl font-bold tab-num" style={{ color: 'var(--mw-expense)' }}>
+            <div className="mt-3 min-w-0">
+              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-expense)' }}>
                 {formatIDR(periodSummary.expense, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5">
+              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">
                 {periodLabel}
               </div>
             </div>
           </div>
 
-          <div className="mw-card rounded-2xl p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)]">Saving (Net)</span>
+          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">Saving (Net)</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center"
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-saving-soft)', color: 'var(--mw-saving)' }}
               >
                 <PiggyBank className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3">
-              <div className="text-lg sm:text-xl font-bold tab-num" style={{ color: 'var(--mw-saving)' }}>
+            <div className="mt-3 min-w-0">
+              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-saving)' }}>
                 {formatIDR(periodSummary.savingNet, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 tab-num">
+              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 tab-num truncate">
                 Savings Rate: {periodSummary.savingsRate}%
               </div>
             </div>
           </div>
 
-          <div className="mw-card rounded-2xl p-4 flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)]">Net Cashflow</span>
+          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">Net Cashflow</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center"
+                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-primary-soft)', color: 'var(--mw-primary)' }}
               >
                 <TrendingUp className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3">
+            <div className="mt-3 min-w-0">
               <div
-                className="text-lg sm:text-xl font-bold tab-num"
+                className="text-base sm:text-xl font-bold tab-num truncate"
                 style={{
                   color:
                     periodSummary.netCashflow >= 0 ? 'var(--mw-text)' : 'var(--mw-expense)',
@@ -389,7 +389,7 @@ export function DashboardView() {
               >
                 {formatIDR(periodSummary.netCashflow, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5">Income − Expense</div>
+              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">Income − Expense</div>
             </div>
           </div>
         </div>

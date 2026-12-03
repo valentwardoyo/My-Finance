@@ -78,12 +78,27 @@ html[data-theme="light"] {
   -webkit-tap-highlight-color: transparent;
 }
 
+html {
+  font-size: 16px;
+  overflow-x: clip;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* Slightly smaller, balanced scale on narrow phones (e.g., Galaxy S25 360px CSS width) */
+@media (max-width: 639px) {
+  html {
+    font-size: 14.5px;
+  }
+}
+
 html,
 body {
   background: var(--mw-bg);
   color: var(--mw-text);
   font-family: var(--font-sans);
   min-height: 100%;
+  overflow-x: clip;
 }
 
 .tab-num {
@@ -117,9 +132,22 @@ html[data-theme="light"] .mw-hero-gradient {
   border-radius: 999px;
 }
 
-/* Safe area bottom padding for notched phones / PWA standalone */
+/* Safe area padding for notched / punch-hole phones & edge-to-edge PWA standalone */
+.pt-safe {
+  padding-top: max(0.625rem, env(safe-area-inset-top, 0px));
+}
+
 .pb-safe {
-  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.py-safe {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pb-main-safe {
+  padding-bottom: calc(5.75rem + env(safe-area-inset-bottom, 0px));
 }
 
 @keyframes slideUpSheet {

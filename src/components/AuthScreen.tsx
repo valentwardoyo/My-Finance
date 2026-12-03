@@ -78,7 +78,7 @@ export function AuthScreen() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[var(--mw-bg)]">
+    <main className="min-h-dvh flex items-center justify-center px-4 py-safe sm:p-6 bg-[var(--mw-bg)]">
       <div className="w-full max-w-md mw-card rounded-3xl p-6 sm:p-8 space-y-5">
         <div className="space-y-3">
           <WalletLogo size="lg" />

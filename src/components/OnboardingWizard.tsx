@@ -156,7 +156,7 @@ export function OnboardingWizard() {
   };
 
   return (
-    <main className="min-h-screen flex items-center justify-center p-4 sm:p-6 bg-[var(--mw-bg)]">
+    <main className="min-h-dvh flex items-center justify-center px-4 py-safe sm:p-6 bg-[var(--mw-bg)]">
       <div className="w-full max-w-2xl mw-card rounded-3xl p-5 sm:p-8 space-y-6">
         <div className="flex items-center justify-between gap-3">
           <WalletLogo size="md" />

@@ -386,7 +386,7 @@ function ReceiptScannerContent({
     >
       <div className="absolute inset-0" onClick={onClose} />
 
-      <div className="relative w-full md:max-w-xl max-h-[94dvh] bg-[var(--mw-surface)] rounded-t-3xl md:rounded-3xl border-t md:border border-[var(--mw-border)] flex flex-col overflow-hidden animate-sheet-up shadow-2xl">
+      <div className="relative w-full md:max-w-xl max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top,0px)))] md:max-h-[92dvh] bg-[var(--mw-surface)] rounded-t-3xl md:rounded-3xl border-t md:border border-[var(--mw-border)] flex flex-col overflow-hidden animate-sheet-up shadow-2xl">
         {/* Mobile grab handle */}
         <div className="md:hidden pt-2.5 pb-0.5 flex justify-center">
           <div className="w-10 h-1 rounded-full bg-[var(--mw-border)]" />

@@ -71,7 +71,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[var(--mw-bg)]">
+      <div className="min-h-dvh py-safe flex items-center justify-center bg-[var(--mw-bg)]">
         <div className="flex flex-col items-center gap-3">
           <WalletLogo size="lg" />
           <p className="text-xs text-[var(--mw-text-muted)]">Memuat data dompetmu...</p>
@@ -85,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   const toastBanner = toast ? (
-    <div className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-50 animate-sheet-up">
+    <div className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-6 right-4 left-4 md:left-auto md:w-96 z-50 animate-sheet-up">
       <div className="px-4 py-3 rounded-2xl bg-[var(--mw-surface)] border border-[var(--mw-border)] shadow-xl flex items-center justify-between gap-3 text-xs">
         <span className="text-[var(--mw-text)] font-medium truncate">{toast.text}</span>
         <div className="flex items-center gap-2 shrink-0">
@@ -129,7 +129,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className={`min-h-screen flex bg-[var(--mw-bg)] text-[var(--mw-text)] ${
+      className={`min-h-dvh flex bg-[var(--mw-bg)] text-[var(--mw-text)] ${
         forceMobile ? 'justify-center' : ''
       }`}
     >
@@ -255,24 +255,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {/* TOP HEADER (Mobile + Tablet + Desktop) */}
         <header
-          className={`sticky top-0 z-30 border-b border-[var(--mw-border)] bg-[var(--mw-surface)]/90 backdrop-blur-md py-3 flex items-center justify-between gap-3 ${
+          className={`sticky top-0 z-30 border-b border-[var(--mw-border)] bg-[var(--mw-surface)]/90 backdrop-blur-md pt-safe pb-2.5 flex items-center justify-between gap-2 sm:gap-3 ${
             forceMobile ? 'px-4' : 'px-4 md:px-6'
           }`}
         >
           {/* Mobile Brand */}
-          <div className={forceMobile ? 'block' : forceDesktop ? 'hidden' : 'md:hidden'}>
+          <div className={`${forceMobile ? 'block' : forceDesktop ? 'hidden' : 'md:hidden'} shrink-0`}>
             <Link href="/">
               <WalletLogo size="sm" />
             </Link>
           </div>
 
           {/* Desktop / Tablet Period Filter */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
             <label
               htmlFor="global-period"
               className={`${
                 forceMobile ? 'hidden' : forceDesktop ? 'inline' : 'hidden md:inline'
-              } text-xs text-[var(--mw-text-muted)]`}
+              } text-xs text-[var(--mw-text-muted)] shrink-0`}
             >
               Periode:
             </label>
@@ -280,7 +280,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               id="global-period"
               value={safePeriod}
               onChange={(e) => setPeriod(e.target.value as PeriodPreset)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)] cursor-pointer"
+              className="w-full max-w-[138px] sm:max-w-none truncate px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)] cursor-pointer"
             >
               {periodOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -291,7 +291,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           {/* Right Utility Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={openReceiptScanner}
@@ -365,10 +365,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main
           className={`flex-1 w-full mx-auto ${
             forceMobile
-              ? 'px-4 py-4 pb-24'
+              ? 'px-4 py-4 pb-main-safe'
               : forceDesktop
                 ? 'max-w-7xl px-6 py-6 pb-8'
-                : 'max-w-7xl px-4 md:px-6 py-4 md:py-6 pb-24 md:pb-8'
+                : 'max-w-7xl px-4 md:px-6 py-4 md:py-6 pb-main-safe md:pb-8'
           }`}
         >
           {children}

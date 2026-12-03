@@ -1546,10 +1546,10 @@ function QuickInputSheetInner() {
       <div
         className={`relative bg-[var(--mw-surface)] border-[var(--mw-border)] flex flex-col overflow-hidden ${
           forceMobile
-            ? 'w-full max-w-[480px] max-h-[94dvh] rounded-t-3xl border-t border-x animate-sheet-up'
+            ? 'w-full max-w-[480px] max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top,0px)))] rounded-t-3xl border-t border-x animate-sheet-up'
             : forceDesktop
               ? 'w-[440px] h-full border-l animate-panel-right'
-              : 'w-full md:w-[440px] max-h-[94dvh] md:max-h-none md:h-full rounded-t-3xl md:rounded-none md:border-l border-t md:border-t-0 animate-sheet-up md:animate-panel-right'
+              : 'w-full md:w-[440px] max-h-[calc(100dvh-max(1.5rem,env(safe-area-inset-top,0px)))] md:max-h-none md:h-full rounded-t-3xl md:rounded-none md:border-l border-t md:border-t-0 animate-sheet-up md:animate-panel-right'
         }`}
       >
         {/* Mobile grab handle */}
