@@ -21,7 +21,7 @@ import {
   generateInviteCode,
   getPeriodRange,
 } from '@/lib/finance';
-import { createInitialDataset, todayISO } from '@/lib/seed';
+import { createInitialDataset, createSeedTemplates, todayISO } from '@/lib/seed';
 import {
   generateUUID,
   isLocalModeOptedIn,
@@ -160,6 +160,7 @@ interface WalletContextValue {
   addTemplate: (tpl: Omit<QuickTemplate, 'id'>) => void;
   updateTemplate: (tpl: QuickTemplate) => void;
   deleteTemplate: (tplId: string) => void;
+  resetTemplatesToDefault: () => void;
   addGoal: (goal: Omit<Goal, 'id' | 'priority' | 'status'>) => void;
   updateGoal: (goal: Goal) => void;
   deleteGoal: (goalId: string) => void;
@@ -263,7 +264,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     document.documentElement.setAttribute('data-theme', resolved);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if (metaTheme) {
-      metaTheme.setAttribute('content', resolved === 'dark' ? '#0a1015' : '#f4f7f9');
+      metaTheme.setAttribute('content', resolved === 'dark' ? '#080d18' : '#f8fafc');
     }
   }, [dataset.profile.theme]);
 
@@ -1295,6 +1296,73 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [authMode, cloudUserId, commitDataset, dataset.templates, reportCloudWriteError, showToast]
   );
 
+  const resetTemplatesToDefault = useCallback(() => {
+    const activeWallets = dataset.wallets.filter((w) => !w.archived && !w.hidden);
+    const resolveWallet = (preferredName: string) =>
+      activeWallets.find((w) => w.name.toLowerCase() === preferredName.toLowerCase())?.id ??
+      activeWallets[0]?.id ??
+      '';
+    const resolveSub = (id: string, fallbackName: string) =>
+      dataset.subcategories.find((s) => s.id === id)?.id ??
+      dataset.subcategories.find((s) => s.name.toLowerCase().includes(fallbackName))?.id ??
+      null;
+
+    const freshTemplates: QuickTemplate[] = createSeedTemplates().map((t) => ({
+      ...t,
+      id: generateUUID(),
+      walletId:
+        t.label === 'Belanja' ? resolveWallet('Jago') : resolveWallet('GoPay'),
+      subcategoryId:
+        t.label === 'Jajan'
+          ? resolveSub('sub_exp_jajanan', 'jajan')
+          : t.label === 'Makan'
+            ? resolveSub('sub_exp_makan_pokok', 'makan')
+            : resolveSub('sub_exp_belanja_bulanan', 'belanja'),
+    }));
+
+    commitDataset((prev) => ({
+      ...prev,
+      templates: freshTemplates,
+    }));
+
+    if (authMode === 'supabase' && cloudUserId) {
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        supabase
+          .from('templates')
+          .delete()
+          .eq('owner_id', cloudUserId)
+          .then(({ error: delErr }) => {
+            if (delErr) {
+              reportCloudWriteError('reset quick akses', delErr);
+              return;
+            }
+            supabase
+              .from('templates')
+              .insert(
+                freshTemplates.map((t, idx) => ({
+                  id: t.id,
+                  owner_id: cloudUserId,
+                  name: t.label,
+                  payload: t,
+                  sort_order: idx + 1,
+                }))
+              )
+              .then(({ error: insErr }) => reportCloudWriteError('reset quick akses', insErr));
+          });
+      }
+    }
+    showToast('Quick akses direset ke Jajan, Makan, Belanja');
+  }, [
+    authMode,
+    cloudUserId,
+    commitDataset,
+    dataset.subcategories,
+    dataset.wallets,
+    reportCloudWriteError,
+    showToast,
+  ]);
+
   const syncGoalWalletPrefs = useCallback(
     (nextGoals: Goal[], currentMem: AppDataset['aiMemory']) => {
       const syncedIds = nextGoals
@@ -2104,6 +2172,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     addTemplate,
     updateTemplate,
     deleteTemplate,
+    resetTemplatesToDefault,
     addGoal,
     updateGoal,
     deleteGoal,

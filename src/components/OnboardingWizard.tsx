@@ -6,10 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  Plus,
   Sparkles,
-  Trash2,
-  X,
 } from 'lucide-react';
 import { DynamicIcon } from '@/components/IconMap';
 import { WalletLogo } from '@/components/WalletLogo';
@@ -20,14 +17,12 @@ import {
   formatIDR,
   parseAmountExpression,
 } from '@/lib/finance';
-import { todayISO, WALLET_GROUP_LABELS, WALLET_GROUP_ORDER } from '@/lib/seed';
-import type { Wallet, WalletGroup } from '@/types/finance';
+import { WALLET_GROUP_LABELS, WALLET_GROUP_ORDER } from '@/lib/seed';
+import type { Wallet } from '@/types/finance';
 
 export function OnboardingWizard() {
   const {
     dataset,
-    addWallet,
-    deleteWallet,
     updateOpeningBalances,
     updateSubcategoryBudget,
     applyTargetBudget,
@@ -37,10 +32,6 @@ export function OnboardingWizard() {
 
   const [step, setStep] = useState<1 | 2>(1);
   const [name, setName] = useState(dataset.profile.displayName || 'Kamu');
-  const [showAddWallet, setShowAddWallet] = useState(false);
-  const [newWalletName, setNewWalletName] = useState('');
-  const [newWalletGroup, setNewWalletGroup] = useState<WalletGroup>('bank');
-  const [newWalletOpening, setNewWalletOpening] = useState('');
 
   const gajiSub = useMemo(
     () =>
@@ -142,42 +133,6 @@ export function OnboardingWizard() {
     completeOnboarding();
   };
 
-  const handleAddWallet = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newWalletName.trim()) return;
-    const iconByGroup: Record<WalletGroup, string> = {
-      cash: 'banknote',
-      bank: 'landmark',
-      ewallet: 'smartphone',
-      emoney: 'credit-card',
-      investment: 'trending-up',
-      credit: 'credit-card',
-    };
-    const colorByGroup: Record<WalletGroup, string> = {
-      cash: '#10b981',
-      bank: '#0284c7',
-      ewallet: '#06b6d4',
-      emoney: '#2563eb',
-      investment: '#10b981',
-      credit: '#64748b',
-    };
-    addWallet({
-      name: newWalletName.trim(),
-      group: newWalletGroup,
-      kind: newWalletGroup === 'credit' ? 'liability' : 'asset',
-      openingBalance: parseAmountExpression(newWalletOpening).value,
-      openingDate: todayISO(),
-      icon: iconByGroup[newWalletGroup],
-      color: colorByGroup[newWalletGroup],
-      includeInTotal: true,
-      hidden: false,
-      archived: false,
-    });
-    setNewWalletName('');
-    setNewWalletOpening('');
-    setShowAddWallet(false);
-  };
-
   const handleStep1Next = () => {
     if (name.trim()) setDisplayName(name.trim());
     const numericMap: Record<string, number> = {};
@@ -242,19 +197,10 @@ export function OnboardingWizard() {
                   Atur saldo awal dompetmu ({activeWallets.length})
                 </h1>
                 <p className="text-xs sm:text-sm text-[var(--mw-text-muted)]">
-                  Mulai dari 0 dan isi saldo saat ini (boleh ketik <code className="font-mono text-[var(--mw-primary)]">350rb</code> atau <code className="font-mono text-[var(--mw-primary)]">2,5jt</code>). Bisa diubah kapan saja nanti.
+                  Mulai dari 0 dan isi saldo saat ini (boleh ketik <code className="font-mono text-[var(--mw-primary)]">350rb</code> atau <code className="font-mono text-[var(--mw-primary)]">2,5jt</code>). Bank/dompet bisa ditambah atau dihapus nanti lewat menu Settings.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddWallet((v) => !v)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-white cursor-pointer transition"
-                  style={{ background: 'var(--mw-primary)' }}
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Tambah Wallet
-                </button>
                 <button
                   type="button"
                   onClick={fillQuickSample}
@@ -265,69 +211,6 @@ export function OnboardingWizard() {
                 </button>
               </div>
             </div>
-
-            {showAddWallet && (
-              <form
-                onSubmit={handleAddWallet}
-                className="p-4 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-primary)] space-y-3 text-xs animate-sheet-up"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-[var(--mw-text)]">Tambah Wallet Baru</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowAddWallet(false)}
-                    className="p-1 rounded-lg text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    required
-                    autoFocus
-                    value={newWalletName}
-                    onChange={(e) => setNewWalletName(e.target.value)}
-                    placeholder="Nama (mis. BCA, SeaBank)"
-                    className="px-3 py-2 rounded-xl bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
-                  />
-                  <select
-                    value={newWalletGroup}
-                    onChange={(e) => setNewWalletGroup(e.target.value as WalletGroup)}
-                    className="px-3 py-2 rounded-xl bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none"
-                  >
-                    {WALLET_GROUP_ORDER.map((g) => (
-                      <option key={g} value={g}>
-                        {WALLET_GROUP_LABELS[g]}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={newWalletOpening}
-                    onChange={(e) => setNewWalletOpening(e.target.value)}
-                    placeholder="Saldo awal (mis. 500rb)"
-                    className="px-3 py-2 rounded-xl bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
-                  />
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setShowAddWallet(false)}
-                    className="px-3 py-1.5 rounded-xl bg-[var(--mw-surface)] text-[var(--mw-text-muted)] cursor-pointer"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-1.5 rounded-xl font-semibold text-white cursor-pointer"
-                    style={{ background: 'var(--mw-primary)' }}
-                  >
-                    Simpan Wallet
-                  </button>
-                </div>
-              </form>
-            )}
 
             <div className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <label className="text-xs font-medium text-[var(--mw-text-muted)] shrink-0" htmlFor="onb-name">
@@ -372,15 +255,6 @@ export function OnboardingWizard() {
                                 <span className="text-xs font-semibold text-[var(--mw-text)] truncate">
                                   {w.name}
                                 </span>
-                                <button
-                                  type="button"
-                                  title={`Hapus ${w.name}`}
-                                  aria-label={`Hapus wallet ${w.name}`}
-                                  onClick={() => deleteWallet(w.id)}
-                                  className="p-1 rounded-lg text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer shrink-0"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
                               </div>
                               <div className="flex items-center gap-1 mt-0.5">
                                 <span className="text-xs text-[var(--mw-text-dim)]">Rp</span>

@@ -288,7 +288,7 @@ export function DashboardView() {
         {/* Hero Net Worth Card */}
         <div className="lg:col-span-5 mw-hero-gradient rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between shadow-lg min-w-0">
           <div className="space-y-1 min-w-0">
-            <div className="text-xs font-medium text-emerald-100/80 uppercase tracking-wider">
+            <div className="text-xs font-medium text-blue-100/85 uppercase tracking-wider">
               Net Worth
             </div>
             <div className="text-2xl sm:text-4xl font-extrabold tab-num tracking-tight break-words">
@@ -298,13 +298,13 @@ export function DashboardView() {
 
           <div className="grid grid-cols-2 gap-3 pt-5 mt-5 border-t border-white/15">
             <div className="min-w-0">
-              <div className="text-xs text-emerald-100/75">Saldo Liquid</div>
+              <div className="text-xs text-blue-100/80">Saldo Liquid</div>
               <div className="text-sm sm:text-base font-bold tab-num mt-0.5 truncate">
                 {formatIDR(netWorth.liquid, privacy)}
               </div>
             </div>
             <Link href="/wallets" className="group min-w-0">
-              <div className="text-xs text-emerald-100/75 flex items-center gap-1.5 flex-wrap">
+              <div className="text-xs text-blue-100/80 flex items-center gap-1.5 flex-wrap">
                 <span>Investasi</span>
                 {investmentSummary && investmentSummary.unrealizedGainPct !== null && (
                   <span className="px-1.5 py-0.5 rounded bg-white/15 text-[10px] font-bold">

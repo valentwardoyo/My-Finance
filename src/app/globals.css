@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
-/* My Wallet Design System — Default Dark + Emerald/Teal Accent, Clean Light Mode */
+/* My Wallet Design System — Antigravity White & Blue (Light Default + Deep Blue Dark Mode) */
 :root,
 html[data-theme="dark"] {
-  --mw-bg: #0a1015;
-  --mw-surface: #111920;
-  --mw-surface-2: #17222c;
-  --mw-surface-3: #1f2d3a;
-  --mw-border: #243442;
-  --mw-border-subtle: rgba(148, 163, 184, 0.12);
-  --mw-text: #eef4f7;
-  --mw-text-muted: #8ca1b1;
-  --mw-text-dim: #627788;
+  --mw-bg: #080d18;
+  --mw-surface: #0f172a;
+  --mw-surface-2: #162033;
+  --mw-surface-3: #1e293b;
+  --mw-border: #25344d;
+  --mw-border-subtle: rgba(148, 163, 184, 0.14);
+  --mw-text: #f8fafc;
+  --mw-text-muted: #94a3b8;
+  --mw-text-dim: #64748b;
 
-  /* Primary brand: Emerald / Teal */
-  --mw-primary: #10b981;
-  --mw-primary-hover: #059669;
-  --mw-primary-soft: rgba(16, 185, 129, 0.14);
-  --mw-teal: #14b8a6;
+  /* Primary brand: Antigravity Blue */
+  --mw-primary: #3b82f6;
+  --mw-primary-hover: #2563eb;
+  --mw-primary-soft: rgba(59, 130, 246, 0.16);
+  --mw-teal: #60a5fa;
 
-  /* Transaction semantics (Blueprint §5: Income green, Expense coral, Saving sky, Transfer slate) */
+  /* Transaction semantics: Income green, Expense coral, Saving sky, Transfer slate */
   --mw-income: #34d399;
   --mw-income-soft: rgba(52, 211, 153, 0.14);
   --mw-expense: #f87171;
@@ -31,26 +31,26 @@ html[data-theme="dark"] {
   --mw-warn: #fbbf24;
   --mw-warn-soft: rgba(251, 191, 36, 0.14);
 
-  --mw-backdrop: rgba(4, 9, 13, 0.72);
-  --mw-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --mw-backdrop: rgba(4, 9, 18, 0.74);
+  --mw-card-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.22);
   color-scheme: dark;
 }
 
 html[data-theme="light"] {
-  --mw-bg: #f4f7f9;
+  --mw-bg: #f8fafc;
   --mw-surface: #ffffff;
-  --mw-surface-2: #f1f5f8;
-  --mw-surface-3: #e3ebf0;
-  --mw-border: #d8e2e9;
-  --mw-border-subtle: rgba(15, 28, 36, 0.08);
-  --mw-text: #0f1c24;
-  --mw-text-muted: #516675;
-  --mw-text-dim: #7b909e;
+  --mw-surface-2: #f1f5f9;
+  --mw-surface-3: #e2e8f0;
+  --mw-border: #dbe3ee;
+  --mw-border-subtle: rgba(15, 23, 42, 0.08);
+  --mw-text: #0f172a;
+  --mw-text-muted: #475569;
+  --mw-text-dim: #64748b;
 
-  --mw-primary: #059669;
-  --mw-primary-hover: #047857;
-  --mw-primary-soft: rgba(5, 150, 105, 0.11);
-  --mw-teal: #0d9488;
+  --mw-primary: #2563eb;
+  --mw-primary-hover: #1d4ed8;
+  --mw-primary-soft: rgba(37, 99, 235, 0.11);
+  --mw-teal: #3186ff;
 
   --mw-income: #059669;
   --mw-income-soft: rgba(5, 150, 105, 0.11);
@@ -63,8 +63,8 @@ html[data-theme="light"] {
   --mw-warn: #d97706;
   --mw-warn-soft: rgba(217, 119, 6, 0.12);
 
-  --mw-backdrop: rgba(15, 28, 36, 0.45);
-  --mw-card-shadow: 0 1px 2px rgba(15, 28, 36, 0.05), 0 6px 20px rgba(15, 28, 36, 0.05);
+  --mw-backdrop: rgba(15, 23, 42, 0.45);
+  --mw-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 6px 20px rgba(37, 99, 235, 0.05);
   color-scheme: light;
 }
 
@@ -112,11 +112,11 @@ body {
 }
 
 .mw-hero-gradient {
-  background: linear-gradient(135deg, #0b4f4a 0%, #065f46 55%, #047857 100%);
+  background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
 }
 
 html[data-theme="light"] .mw-hero-gradient {
-  background: linear-gradient(135deg, #0d6e67 0%, #057a55 55%, #059669 100%);
+  background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #3186ff 100%);
 }
 
 /* Custom sleek scrollbars */

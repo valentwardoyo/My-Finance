@@ -160,7 +160,7 @@ export function AdvisorView() {
       {/* Health Score Banner */}
       <div className="mw-hero-gradient rounded-3xl p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wider text-emerald-100/80">
+          <div className="text-xs uppercase tracking-wider text-blue-100/85">
             Skor Kesehatan Keuangan
           </div>
           <div className="flex items-baseline gap-2.5">
@@ -171,7 +171,7 @@ export function AdvisorView() {
               {report.scoreLabel}
             </span>
           </div>
-          <p className="text-xs text-emerald-50/90 leading-relaxed max-w-2xl pt-1">
+          <p className="text-xs text-blue-50/90 leading-relaxed max-w-2xl pt-1">
             {report.headline}
           </p>
         </div>

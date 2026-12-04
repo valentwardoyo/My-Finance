@@ -397,7 +397,7 @@ function ReceiptScannerContent({
           <div className="flex items-center gap-2.5 min-w-0">
             <span
               className="w-9 h-9 rounded-xl flex items-center justify-center text-white shrink-0"
-              style={{ background: 'linear-gradient(135deg, #0d9488 0%, #059669 100%)' }}
+              style={{ background: 'linear-gradient(135deg, #3186ff 0%, #1d4ed8 100%)' }}
             >
               <ReceiptText className="w-4 h-4" />
             </span>
@@ -545,7 +545,7 @@ function ReceiptScannerContent({
                     alt="Preview struk"
                     className="w-full h-full object-cover opacity-80"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/20 via-transparent to-emerald-500/25 animate-pulse" />
+                  <div className="absolute inset-0 bg-gradient-to-b from-blue-500/20 via-transparent to-blue-500/25 animate-pulse" />
                 </div>
               )}
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[var(--mw-primary-soft)] text-[var(--mw-primary)] text-xs font-semibold">

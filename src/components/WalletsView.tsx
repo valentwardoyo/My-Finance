@@ -1,11 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import {
   ArrowLeftRight,
   Pencil,
   Plus,
   RefreshCw,
+  Settings,
   Trash2,
   TrendingUp,
   X,
@@ -39,7 +41,7 @@ import {
   WALLET_GROUP_LABELS,
   WALLET_GROUP_ORDER,
 } from '@/lib/seed';
-import type { InvestmentAssetClass, InvestmentProduct, WalletGroup } from '@/types/finance';
+import type { InvestmentAssetClass, InvestmentProduct } from '@/types/finance';
 
 export function WalletsView() {
   const {
@@ -51,9 +53,7 @@ export function WalletsView() {
     openQuickInput,
     reconcileWallet,
     addValuation,
-    addWallet,
     updateWallet,
-    deleteWallet,
     addInvestmentProduct,
     updateInvestmentProduct,
     updateProductMarketValue,
@@ -67,15 +67,8 @@ export function WalletsView() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('wallet');
   });
-  const [confirmDeleteWalletId, setConfirmDeleteWalletId] = useState<string | null>(null);
   const [reconcileInput, setReconcileInput] = useState('');
   const [valuationInput, setValuationInput] = useState('');
-  const [showAddWallet, setShowAddWallet] = useState(false);
-
-  // Add wallet form state
-  const [newName, setNewName] = useState('');
-  const [newGroup, setNewGroup] = useState<WalletGroup>('bank');
-  const [newOpening, setNewOpening] = useState('');
 
   // Investment Multi-Platform & Multi-Product Portfolio state
   const [selectedInvWalletId, setSelectedInvWalletId] = useState<string>('all');
@@ -198,42 +191,6 @@ export function WalletsView() {
     setValuationInput('');
   };
 
-  const handleAddWallet = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newName.trim()) return;
-    const iconByGroup: Record<WalletGroup, string> = {
-      cash: 'banknote',
-      bank: 'landmark',
-      ewallet: 'smartphone',
-      emoney: 'credit-card',
-      investment: 'trending-up',
-      credit: 'credit-card',
-    };
-    const colorByGroup: Record<WalletGroup, string> = {
-      cash: '#10b981',
-      bank: '#0284c7',
-      ewallet: '#06b6d4',
-      emoney: '#2563eb',
-      investment: '#10b981',
-      credit: '#64748b',
-    };
-    addWallet({
-      name: newName.trim(),
-      group: newGroup,
-      kind: newGroup === 'credit' ? 'liability' : 'asset',
-      openingBalance: parseAmountExpression(newOpening).value,
-      openingDate: today,
-      icon: iconByGroup[newGroup],
-      color: colorByGroup[newGroup],
-      includeInTotal: true,
-      hidden: false,
-      archived: false,
-    });
-    setNewName('');
-    setNewOpening('');
-    setShowAddWallet(false);
-  };
-
   const openCreateProduct = () => {
     setEditingProduct(null);
     setProdWalletId(primaryInvWallet?.id ?? investmentWallets[0]?.wallet.id ?? '');
@@ -321,24 +278,20 @@ export function WalletsView() {
             <ArrowLeftRight className="w-3.5 h-3.5" />
             <span>Transfer Antar Wallet</span>
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setNewGroup('bank');
-              setShowAddWallet(true);
-            }}
-            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--mw-surface)] hover:bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 cursor-pointer"
+          <Link
+            href="/settings#manage-wallets"
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--mw-surface)] hover:bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Wallet</span>
-          </button>
+            <Settings className="w-3.5 h-3.5 text-[var(--mw-primary)]" />
+            <span>Kelola Bank &amp; Dompet</span>
+          </Link>
         </div>
       </div>
 
       {/* Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="mw-hero-gradient rounded-2xl p-4 text-white">
-          <div className="text-xs text-emerald-100/80">Net Worth</div>
+          <div className="text-xs text-blue-100/85">Net Worth</div>
           <div className="text-2xl font-extrabold tab-num mt-1">
             {formatIDR(netWorth.netWorth, privacy)}
           </div>
@@ -388,21 +341,10 @@ export function WalletsView() {
               </h2>
             </div>
             <p className="text-xs text-[var(--mw-text-muted)]">
-              Tambah atau hapus platform investasi (Stockbit, Pluang, Bibit, dll.) serta kelola produk &amp; nilai pasarnya
+              Pantau produk &amp; nilai pasar investasi (tambah/hapus platform di menu Settings)
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setNewGroup('investment');
-                setShowAddWallet(true);
-              }}
-              className="px-3 py-2 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5 text-[var(--mw-primary)]" />
-              <span>Tambah Investasi</span>
-            </button>
             {investmentWallets.length > 0 && (
               <button
                 type="button"
@@ -417,10 +359,16 @@ export function WalletsView() {
           </div>
         </div>
 
-        {/* Investment Platform Chips (Add / Switch / Delete Platform) */}
+        {/* Investment Platform Chips */}
         {investmentWallets.length === 0 ? (
           <div className="p-4 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-xs text-[var(--mw-text-muted)] flex flex-wrap items-center justify-between gap-3">
-            <span>Belum ada platform investasi. Klik &ldquo;Tambah Investasi&rdquo; untuk menambahkan Stockbit, Pluang, atau lainnya.</span>
+            <span>Belum ada platform investasi. Tambahkan Stockbit, Pluang, atau lainnya di menu Settings.</span>
+            <Link
+              href="/settings#manage-wallets"
+              className="font-semibold text-[var(--mw-primary)] hover:underline"
+            >
+              Buka Settings →
+            </Link>
           </div>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -441,59 +389,23 @@ export function WalletsView() {
             </button>
             {investmentWallets.map((b) => {
               const active = effectiveInvWalletId === b.wallet.id;
-              const isConfirming = confirmDeleteWalletId === b.wallet.id;
               return (
-                <div
+                <button
                   key={b.wallet.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs transition"
+                  type="button"
+                  onClick={() => setSelectedInvWalletId(b.wallet.id)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold cursor-pointer transition"
                   style={{
                     background: active ? 'var(--mw-primary-soft)' : 'var(--mw-surface-2)',
                     borderColor: active ? 'var(--mw-primary)' : 'var(--mw-border)',
+                    color: active ? 'var(--mw-primary)' : 'var(--mw-text)',
                   }}
                 >
-                  <button
-                    type="button"
-                    onClick={() => setSelectedInvWalletId(b.wallet.id)}
-                    className="font-semibold cursor-pointer inline-flex items-center gap-1.5"
-                    style={{ color: active ? 'var(--mw-primary)' : 'var(--mw-text)' }}
-                  >
-                    <span>{b.wallet.name}</span>
-                    <span className="tab-num text-[11px] opacity-80">
-                      {formatIDRCompact(b.balance, privacy)}
-                    </span>
-                  </button>
-                  {isConfirming ? (
-                    <span className="inline-flex items-center gap-1 ml-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          deleteWallet(b.wallet.id);
-                          setConfirmDeleteWalletId(null);
-                          if (selectedInvWalletId === b.wallet.id) setSelectedInvWalletId('all');
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteWalletId(null)}
-                        className="px-1 py-0.5 rounded bg-[var(--mw-surface)] text-[var(--mw-text-muted)] text-[10px] cursor-pointer"
-                      >
-                        Batal
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      title={`Hapus platform ${b.wallet.name}`}
-                      onClick={() => setConfirmDeleteWalletId(b.wallet.id)}
-                      className="p-0.5 rounded text-[var(--mw-text-dim)] hover:text-red-500 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
+                  <span>{b.wallet.name}</span>
+                  <span className="tab-num text-[11px] opacity-80">
+                    {formatIDRCompact(b.balance, privacy)}
+                  </span>
+                </button>
               );
             })}
           </div>
@@ -787,21 +699,18 @@ export function WalletsView() {
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {items.map((item) => {
                   const w = item.wallet;
-                  const isConfirmingDel = confirmDeleteWalletId === w.id;
                   return (
-                    <div
+                    <button
                       key={w.id}
-                      className="mw-card rounded-2xl p-4 hover:border-[var(--mw-primary)] transition flex items-center justify-between gap-2"
+                      type="button"
+                      onClick={() => {
+                        setSelectedWalletId(w.id);
+                        setReconcileInput('');
+                        setValuationInput('');
+                      }}
+                      className="mw-card rounded-2xl p-4 text-left hover:border-[var(--mw-primary)] transition cursor-pointer flex items-center justify-between gap-3"
                     >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedWalletId(w.id);
-                          setReconcileInput('');
-                          setValuationInput('');
-                        }}
-                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
-                      >
+                      <div className="flex items-center gap-3 min-w-0">
                         <div
                           className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                           style={{ background: `${w.color}22`, color: w.color }}
@@ -818,59 +727,24 @@ export function WalletsView() {
                               {formatIDR(item.unrealizedGain, privacy)}
                             </div>
                           ) : (
-                            <div className="text-xs text-[var(--mw-text-dim)] truncate">
+                            <div className="text-xs text-[var(--mw-text-dim)]">
                               Ketuk untuk mutasi &amp; rekonsiliasi
                             </div>
                           )}
                         </div>
-                      </button>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <div className="text-right">
-                          <div
-                            className="text-sm font-bold tab-num"
-                            style={{
-                              color: item.balance < 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
-                            }}
-                          >
-                            {formatIDR(item.balance, privacy)}
-                          </div>
-                        </div>
-
-                        {isConfirmingDel ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                deleteWallet(w.id);
-                                setConfirmDeleteWalletId(null);
-                                if (selectedWalletId === w.id) setSelectedWalletId(null);
-                              }}
-                              className="px-2 py-1 rounded-lg bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
-                            >
-                              Hapus
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteWalletId(null)}
-                              className="px-1.5 py-1 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] text-[11px] cursor-pointer"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            title={`Hapus ${w.name}`}
-                            aria-label={`Hapus dompet ${w.name}`}
-                            onClick={() => setConfirmDeleteWalletId(w.id)}
-                            className="p-1.5 rounded-lg text-[var(--mw-text-dim)] hover:text-red-500 hover:bg-[var(--mw-surface-2)] cursor-pointer transition"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
                       </div>
-                    </div>
+
+                      <div className="text-right shrink-0">
+                        <div
+                          className="text-sm font-bold tab-num"
+                          style={{
+                            color: item.balance < 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
+                          }}
+                        >
+                          {formatIDR(item.balance, privacy)}
+                        </div>
+                      </div>
+                    </button>
                   );
                 })}
               </div>
@@ -1137,92 +1011,7 @@ export function WalletsView() {
         </div>
       )}
 
-      {/* ADD WALLET MODAL */}
-      {showAddWallet && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'var(--mw-backdrop)' }}
-        >
-          <form
-            onSubmit={handleAddWallet}
-            className="w-full max-w-md mw-card rounded-3xl p-5 space-y-4 animate-sheet-up"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[var(--mw-text)]">Tambah Wallet Baru</h2>
-              <button
-                type="button"
-                onClick={() => setShowAddWallet(false)}
-                className="p-1.5 rounded-lg bg-[var(--mw-surface-2)] text-[var(--mw-text-muted)] cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="block text-[var(--mw-text-muted)] mb-1">Nama Wallet</label>
-                <input
-                  type="text"
-                  required
-                  value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
-                  placeholder={
-                    newGroup === 'investment'
-                      ? 'Mis. Stockbit, Pluang, Bibit'
-                      : 'Mis. BCA, SeaBank, GoPay'
-                  }
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[var(--mw-text-muted)] mb-1">Grup</label>
-                <select
-                  value={newGroup}
-                  onChange={(e) => setNewGroup(e.target.value as WalletGroup)}
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none"
-                >
-                  {WALLET_GROUP_ORDER.map((g) => (
-                    <option key={g} value={g}>
-                      {WALLET_GROUP_LABELS[g]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[var(--mw-text-muted)] mb-1">Saldo Awal</label>
-                <input
-                  type="text"
-                  value={newOpening}
-                  onChange={(e) => setNewOpening(e.target.value)}
-                  placeholder="0 (boleh ketik 500rb atau 2jt)"
-                  className="w-full px-3 py-2.5 rounded-xl text-sm bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setShowAddWallet(false)}
-                className="px-4 py-2.5 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] text-[var(--mw-text)] cursor-pointer"
-              >
-                Batal
-              </button>
-              <button
-                type="submit"
-                className="px-5 py-2.5 rounded-xl text-xs font-semibold text-white cursor-pointer"
-                style={{ background: 'var(--mw-primary)' }}
-              >
-                Simpan Wallet
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Add / Edit Bibit Investment Product Modal */}
+      {/* Add / Edit Investment Product Modal */}
       {showProductModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"

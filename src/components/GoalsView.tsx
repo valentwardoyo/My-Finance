@@ -989,7 +989,7 @@ export function GoalsView() {
                     type="checkbox"
                     checked={syncWallet}
                     onChange={(e) => setSyncWallet(e.target.checked)}
-                    className="accent-emerald-500 mt-0.5"
+                    className="accent-blue-600 mt-0.5"
                   />
                   <span className="text-[var(--mw-text)] leading-relaxed">
                     <b>Hubungkan saldo wallet otomatis</b> — seluruh saldo di 1 wallet khusus langsung
@@ -1026,7 +1026,7 @@ export function GoalsView() {
                   type="checkbox"
                   checked={isShared}
                   onChange={(e) => setIsShared(e.target.checked)}
-                  className="accent-emerald-500"
+                  className="accent-blue-600"
                 />
                 <span className="text-[var(--mw-text)]">
                   Jadikan Goal Bersama pasangan (aktifkan kontribusi gabungan &amp; kode undangan)
@@ -1448,7 +1448,7 @@ export function GoalsView() {
                   step={5}
                   value={invShare}
                   onChange={(e) => setInvShare(e.target.value)}
-                  className="w-full accent-emerald-500"
+                  className="w-full accent-blue-600"
                 />
               </div>
             </div>

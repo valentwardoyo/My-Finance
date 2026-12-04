@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -12,6 +13,7 @@ import {
   FileText,
   Info,
   Search,
+  Settings,
   Target,
   X,
 } from 'lucide-react';
@@ -1714,7 +1716,7 @@ function QuickInputSheetInner() {
           {renderFormFields()}
 
           {/* Quick Favorite Templates */}
-          {!isEdit && dataset.templates.length > 0 && (
+          {!isEdit && (
             <div className="flex items-center gap-1.5 overflow-x-auto mw-scroll pb-0.5">
               {dataset.templates.map((tpl) => (
                 <button
@@ -1726,6 +1728,15 @@ function QuickInputSheetInner() {
                   {tpl.label}
                 </button>
               ))}
+              <Link
+                href="/settings#quick-templates"
+                onClick={closeQuickInput}
+                className="px-2.5 py-1.5 rounded-full text-[11px] font-medium text-[var(--mw-primary)] hover:bg-[var(--mw-primary-soft)] border border-[var(--mw-border)] inline-flex items-center gap-1 shrink-0 transition"
+                title="Ubah atau tambah quick akses di Settings"
+              >
+                <Settings className="w-3 h-3" />
+                <span>Atur</span>
+              </Link>
             </div>
           )}
         </div>
