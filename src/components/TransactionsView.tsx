@@ -1,6 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Camera,
   Check,
@@ -16,9 +17,11 @@ import {
 import { DynamicIcon } from '@/components/IconMap';
 import { useWallet } from '@/context/WalletContext';
 import {
+  calculateCategoryBudgets,
   calculatePeriodSummary,
   formatDateID,
   formatIDR,
+  formatIDRCompact,
   parseAmountExpression,
   transactionsToCSV,
 } from '@/lib/finance';
@@ -44,11 +47,62 @@ export function TransactionsView() {
 
   const today = todayISO();
   const privacy = dataset.profile.privacyMode;
+  const searchParams = useSearchParams();
+
+  const validTypes: TransactionType[] = [
+    'income',
+    'expense',
+    'saving',
+    'saving_withdrawal',
+    'transfer',
+    'adjustment',
+  ];
 
   const [viewTab, setViewTab] = useState<'history' | 'recurring'>('history');
   const [query, setQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>('all');
-  const [walletFilter, setWalletFilter] = useState<string>('all');
+  const [typeFilter, setTypeFilter] = useState<'all' | TransactionType>(() => {
+    const t = searchParams.get('type');
+    return t && validTypes.includes(t as TransactionType) ? (t as TransactionType) : 'all';
+  });
+  const [walletFilter, setWalletFilter] = useState<string>(() => searchParams.get('wallet') || 'all');
+  const [categoryFilter, setCategoryFilter] = useState<string>(
+    () => searchParams.get('category') || 'all'
+  );
+  const [subcategoryFilter, setSubcategoryFilter] = useState<string>(
+    () => searchParams.get('subcategory') || 'all'
+  );
+
+  const searchParamsKey = searchParams.toString();
+  useEffect(() => {
+    const params = new URLSearchParams(searchParamsKey);
+    const t = params.get('type');
+    const c = params.get('category');
+    const s = params.get('subcategory');
+    const w = params.get('wallet');
+    if (t && validTypes.includes(t as TransactionType)) {
+      setTypeFilter(t as TransactionType);
+      setViewTab('history');
+    } else if (!t && !c && !s && !w) {
+      return;
+    }
+    if (c) {
+      setCategoryFilter(c);
+      setViewTab('history');
+    } else if (t) {
+      setCategoryFilter('all');
+    }
+    if (s) {
+      setSubcategoryFilter(s);
+      setViewTab('history');
+    } else if (t || c) {
+      setSubcategoryFilter('all');
+    }
+    if (w) {
+      setWalletFilter(w);
+      setViewTab('history');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParamsKey]);
 
   // Add / Edit recurring rule modal state
   const [showRecModal, setShowRecModal] = useState(false);
@@ -104,8 +158,14 @@ export function TransactionsView() {
         ) {
           return false;
         }
-        if (!q) return true;
         const sub = tx.subcategoryId ? subById.get(tx.subcategoryId) : undefined;
+        if (subcategoryFilter !== 'all' && tx.subcategoryId !== subcategoryFilter) {
+          return false;
+        }
+        if (categoryFilter !== 'all' && sub?.categoryId !== categoryFilter) {
+          return false;
+        }
+        if (!q) return true;
         const cat = sub ? catById.get(sub.categoryId) : undefined;
         const w1 = walletById.get(tx.walletId)?.name ?? '';
         const w2 = tx.toWalletId ? walletById.get(tx.toWalletId)?.name ?? '' : '';
@@ -113,7 +173,66 @@ export function TransactionsView() {
         return hay.includes(q);
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [catById, periodTransactions, query, subById, typeFilter, walletById, walletFilter]);
+  }, [
+    catById,
+    categoryFilter,
+    periodTransactions,
+    query,
+    subById,
+    subcategoryFilter,
+    typeFilter,
+    walletById,
+    walletFilter,
+  ]);
+
+  const expenseBreakdown = useMemo(() => {
+    const scopedTxs =
+      walletFilter === 'all'
+        ? periodTransactions
+        : periodTransactions.filter(
+            (tx) => tx.walletId === walletFilter || tx.toWalletId === walletFilter
+          );
+    const calc = calculateCategoryBudgets(
+      dataset.categories,
+      dataset.subcategories,
+      scopedTxs,
+      'expense'
+    );
+    const activeItems = calc.items
+      .filter((i) => i.actual > 0)
+      .sort((a, b) => b.actual - a.actual)
+      .map((item) => ({
+        ...item,
+        sharePct:
+          calc.totalActual > 0 ? Math.round((item.actual / calc.totalActual) * 1000) / 10 : 0,
+        activeSubs: item.subStatuses
+          .filter((s) => s.actual > 0)
+          .sort((a, b) => b.actual - a.actual)
+          .map((s) => ({
+            ...s,
+            shareOfCatPct:
+              item.actual > 0 ? Math.round((s.actual / item.actual) * 1000) / 10 : 0,
+          })),
+      }));
+    return { totalActual: calc.totalActual, items: activeItems };
+  }, [dataset.categories, dataset.subcategories, periodTransactions, walletFilter]);
+
+  const filterableCategories = useMemo(() => {
+    return dataset.categories.filter((c) => {
+      if (c.archived) return false;
+      if (typeFilter === 'income' || typeFilter === 'expense' || typeFilter === 'saving') {
+        return c.type === typeFilter;
+      }
+      return true;
+    });
+  }, [dataset.categories, typeFilter]);
+
+  const filterableSubcategories = useMemo(() => {
+    if (categoryFilter === 'all') return [];
+    return dataset.subcategories.filter((s) => s.categoryId === categoryFilter && !s.archived);
+  }, [categoryFilter, dataset.subcategories]);
+
+  const formatPct = (pct: number) => `${pct.toFixed(1).replace(/\.0$/, '').replace('.', ',')}%`;
 
   const filteredSummary = useMemo(() => calculatePeriodSummary(filtered), [filtered]);
 
@@ -755,48 +874,260 @@ export function TransactionsView() {
         <>
 
       {/* Filters */}
-      <div className="mw-card rounded-2xl p-3.5 flex flex-col md:flex-row gap-2.5">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--mw-text-dim)]" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari catatan, kategori, atau dompet..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
-          />
-        </div>
-        <div className="flex items-center gap-2">
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value as 'all' | TransactionType)}
-            className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
-          >
-            <option value="all">Semua Tipe</option>
-            <option value="expense">Expense</option>
-            <option value="income">Income</option>
-            <option value="saving">Saving</option>
-            <option value="saving_withdrawal">Tarik Tabungan</option>
-            <option value="transfer">Transfer</option>
-            <option value="adjustment">Rekonsiliasi</option>
-          </select>
+      <div className="mw-card rounded-2xl p-3.5 space-y-2.5">
+        <div className="flex flex-col md:flex-row gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--mw-text-dim)]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari catatan, kategori, atau dompet..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl text-xs bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)]"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={typeFilter}
+              onChange={(e) => {
+                setTypeFilter(e.target.value as 'all' | TransactionType);
+                setCategoryFilter('all');
+                setSubcategoryFilter('all');
+              }}
+              className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Semua Tipe</option>
+              <option value="expense">Expense</option>
+              <option value="income">Income</option>
+              <option value="saving">Saving</option>
+              <option value="saving_withdrawal">Tarik Tabungan</option>
+              <option value="transfer">Transfer</option>
+              <option value="adjustment">Rekonsiliasi</option>
+            </select>
 
-          <select
-            value={walletFilter}
-            onChange={(e) => setWalletFilter(e.target.value)}
-            className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
-          >
-            <option value="all">Semua Wallet</option>
-            {dataset.wallets
-              .filter((w) => !w.hidden && !w.archived)
-              .map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
+            <select
+              value={categoryFilter}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setSubcategoryFilter('all');
+              }}
+              className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Semua Kategori</option>
+              {filterableCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
                 </option>
               ))}
-          </select>
+            </select>
+
+            {filterableSubcategories.length > 0 && (
+              <select
+                value={subcategoryFilter}
+                onChange={(e) => setSubcategoryFilter(e.target.value)}
+                className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
+              >
+                <option value="all">Semua Sub-Kategori</option>
+                {filterableSubcategories.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              value={walletFilter}
+              onChange={(e) => setWalletFilter(e.target.value)}
+              className="flex-1 md:flex-none px-3 py-2 rounded-xl text-xs font-medium bg-[var(--mw-surface-2)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none cursor-pointer"
+            >
+              <option value="all">Semua Wallet</option>
+              {dataset.wallets
+                .filter((w) => !w.hidden && !w.archived)
+                .map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+            </select>
+          </div>
         </div>
+
+        {(categoryFilter !== 'all' || subcategoryFilter !== 'all') && (
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--mw-border)] text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 text-[var(--mw-text-muted)]">
+              <span>Filter aktif:</span>
+              {categoryFilter !== 'all' && (
+                <span className="px-2 py-0.5 rounded-lg bg-[var(--mw-primary-soft)] text-[var(--mw-primary)] font-semibold">
+                  {catById.get(categoryFilter)?.name ?? 'Kategori'}
+                </span>
+              )}
+              {subcategoryFilter !== 'all' && (
+                <>
+                  <span>›</span>
+                  <span className="px-2 py-0.5 rounded-lg bg-[var(--mw-primary-soft)] text-[var(--mw-primary)] font-semibold">
+                    {subById.get(subcategoryFilter)?.name ?? 'Sub-Kategori'}
+                  </span>
+                </>
+              )}
+              <span className="tab-num font-semibold text-[var(--mw-text)]">
+                · {filtered.length} transaksi ({formatIDR(filteredSummary.expense || filteredSummary.income, privacy)})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setCategoryFilter('all');
+                setSubcategoryFilter('all');
+              }}
+              className="px-2.5 py-1 rounded-lg bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] text-[var(--mw-text-muted)] hover:text-[var(--mw-text)] font-medium inline-flex items-center gap-1 cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+              <span>Reset Kategori</span>
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* Complete Expense Breakdown by Category (shown when viewing Expense) */}
+      {typeFilter === 'expense' && (
+        <section className="mw-card rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--mw-text)]">
+                Ringkasan Pengeluaran {periodLabel}
+              </h2>
+              <p className="text-[var(--mw-text-muted)]">
+                Breakdown lengkap per kategori &amp; sub-kategori · Klik untuk memfilter daftar transaksi
+              </p>
+            </div>
+            <div className="text-right">
+              <div className="text-[11px] text-[var(--mw-text-dim)]">Total Pengeluaran</div>
+              <div className="text-base font-extrabold tab-num" style={{ color: 'var(--mw-expense)' }}>
+                {formatIDR(expenseBreakdown.totalActual, privacy)}
+              </div>
+            </div>
+          </div>
+
+          {expenseBreakdown.items.length === 0 ? (
+            <div className="py-6 text-center text-[var(--mw-text-muted)]">
+              Belum ada pengeluaran pada periode {periodLabel}.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {expenseBreakdown.items.map((item) => {
+                const isCatActive = categoryFilter === item.category.id && subcategoryFilter === 'all';
+                const isCatSelected = categoryFilter === item.category.id;
+                return (
+                  <div
+                    key={item.category.id}
+                    className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)]/70 border transition space-y-2.5"
+                    style={{
+                      borderColor: isCatSelected ? 'var(--mw-primary)' : 'var(--mw-border)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (isCatActive) {
+                          setCategoryFilter('all');
+                          setSubcategoryFilter('all');
+                        } else {
+                          setCategoryFilter(item.category.id);
+                          setSubcategoryFilter('all');
+                        }
+                      }}
+                      className="w-full text-left space-y-2 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                            style={{
+                              background: `${item.category.color}22`,
+                              color: item.category.color,
+                            }}
+                          >
+                            <DynamicIcon name={item.category.icon} className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="font-semibold text-[var(--mw-text)] truncate">
+                            {item.category.name}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="font-bold tab-num text-[var(--mw-text)]">
+                            {formatIDR(item.actual, privacy)}
+                          </span>
+                          <span
+                            className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tab-num"
+                            style={{
+                              background: `${item.category.color}20`,
+                              color: item.category.color,
+                            }}
+                          >
+                            {formatPct(item.sharePct)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.min(100, item.sharePct)}%`,
+                            background: item.category.color,
+                          }}
+                        />
+                      </div>
+                    </button>
+
+                    {item.activeSubs.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {item.activeSubs.map((sub) => {
+                          const isSubActive = subcategoryFilter === sub.subcategory.id;
+                          return (
+                            <button
+                              key={sub.subcategory.id}
+                              type="button"
+                              onClick={() => {
+                                if (isSubActive) {
+                                  setSubcategoryFilter('all');
+                                } else {
+                                  setCategoryFilter(item.category.id);
+                                  setSubcategoryFilter(sub.subcategory.id);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition cursor-pointer inline-flex items-center gap-1"
+                              style={{
+                                background: isSubActive
+                                  ? 'var(--mw-primary-soft)'
+                                  : 'var(--mw-surface)',
+                                borderColor: isSubActive
+                                  ? 'var(--mw-primary)'
+                                  : 'var(--mw-border)',
+                                color: isSubActive
+                                  ? 'var(--mw-primary)'
+                                  : 'var(--mw-text-muted)',
+                              }}
+                            >
+                              <span>{sub.subcategory.name}</span>
+                              <span className="font-semibold tab-num text-[var(--mw-text)]">
+                                {formatIDRCompact(sub.actual, privacy)}
+                              </span>
+                              <span className="text-[10px] opacity-80 tab-num">
+                                ({formatPct(sub.shareOfCatPct)})
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Filtered Summary Strip */}
       <div className="grid grid-cols-3 gap-2.5 text-xs">

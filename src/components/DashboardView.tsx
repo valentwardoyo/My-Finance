@@ -2,17 +2,17 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  CalendarRange,
   Camera,
   ChevronLeft,
   ChevronRight,
   FlaskConical,
-  PiggyBank,
   Plus,
+  SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -33,15 +33,15 @@ import { generateFinancialInsights } from '@/lib/advisor';
 import {
   buildMonthlyTrend,
   calculateCategoryBudgets,
+  calculateFinancialAllocation,
   calculateGoalProgress,
-  calculateWeeklyExpenseSummary,
-  formatDateID,
+  formatAxisIDR,
   formatIDR,
   formatIDRCompact,
 } from '@/lib/finance';
-import { todayISO } from '@/lib/seed';
 
 export function DashboardView() {
+  const router = useRouter();
   const {
     dataset,
     nowDate,
@@ -51,13 +51,14 @@ export function DashboardView() {
     walletBalances,
     visibleWalletBalances,
     netWorth,
+    walletTierOverrides,
+    productTierOverrides,
     openQuickInput,
     openReceiptScanner,
     loadThreeMonthDummyData,
   } = useWallet();
 
   const privacy = dataset.profile.privacyMode;
-  const today = todayISO();
 
   const dismissStorageKey = `mw_hide_dummy_banner_v1:${dataset.profile.id}`;
   const [dummyBannerDismissed, setDummyBannerDismissed] = useState<boolean>(() => {
@@ -91,9 +92,20 @@ export function DashboardView() {
     return { costBasis, balance, unrealizedGain, unrealizedGainPct };
   }, [visibleWalletBalances]);
 
-  const weeklyExpense = useMemo(
-    () => calculateWeeklyExpenseSummary(dataset.transactions, nowDate),
-    [dataset.transactions, nowDate]
+  const allocation = useMemo(
+    () =>
+      calculateFinancialAllocation(
+        walletBalances,
+        dataset.investmentProducts,
+        walletTierOverrides,
+        productTierOverrides
+      ),
+    [walletBalances, dataset.investmentProducts, walletTierOverrides, productTierOverrides]
+  );
+
+  const allocationChartData = useMemo(
+    () => allocation.tiers.filter((t) => t.amount > 0),
+    [allocation.tiers]
   );
 
   const aiReport = useMemo(() => generateFinancialInsights(dataset, nowDate), [dataset, nowDate]);
@@ -121,13 +133,14 @@ export function DashboardView() {
       .slice(0, 4);
   }, [expenseBudgets.items]);
 
-  // Donut data (Category level OR drilled-down Sub-category level)
+  // Donut data (Category level OR drilled-down Sub-category level) with percentages
   const donutData = useMemo(() => {
+    let raw: { id: string; name: string; value: number; color: string }[];
     if (drillCatId) {
       const catItem = expenseBudgets.items.find((i) => i.category.id === drillCatId);
       if (!catItem) return [];
       const palette = ['#10b981', '#14b8a6', '#38bdf8', '#f59e0b', '#f97316', '#f43f5e', '#64748b'];
-      return catItem.subStatuses
+      raw = catItem.subStatuses
         .filter((s) => s.actual > 0)
         .sort((a, b) => b.actual - a.actual)
         .map((s, idx) => ({
@@ -136,43 +149,39 @@ export function DashboardView() {
           value: s.actual,
           color: palette[idx % palette.length],
         }));
+    } else {
+      raw = expenseBudgets.items
+        .filter((i) => i.actual > 0)
+        .sort((a, b) => b.actual - a.actual)
+        .map((i) => ({
+          id: i.category.id,
+          name: i.category.name,
+          value: i.actual,
+          color: i.category.color,
+        }));
     }
-
-    return expenseBudgets.items
-      .filter((i) => i.actual > 0)
-      .sort((a, b) => b.actual - a.actual)
-      .map((i) => ({
-        id: i.category.id,
-        name: i.category.name,
-        value: i.actual,
-        color: i.category.color,
-      }));
+    const total = raw.reduce((s, d) => s + d.value, 0);
+    return raw.map((d) => ({
+      ...d,
+      pct: total > 0 ? Math.round((d.value / total) * 1000) / 10 : 0,
+    }));
   }, [drillCatId, expenseBudgets.items]);
 
   const drillCatName = drillCatId
     ? dataset.categories.find((c) => c.id === drillCatId)?.name ?? ''
     : '';
 
-  const recentTx = useMemo(
-    () =>
-      [...dataset.transactions]
-        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 5),
-    [dataset.transactions]
-  );
+  const formatPct = (pct: number) => `${pct.toFixed(1).replace(/\.0$/, '').replace('.', ',')}%`;
 
-  const subById = useMemo(
-    () => new Map(dataset.subcategories.map((s) => [s.id, s])),
-    [dataset.subcategories]
-  );
-  const catById = useMemo(
-    () => new Map(dataset.categories.map((c) => [c.id, c])),
-    [dataset.categories]
-  );
-  const walletById = useMemo(
-    () => new Map(dataset.wallets.map((w) => [w.id, w])),
-    [dataset.wallets]
-  );
+  const handleDonutSelect = (itemId: string) => {
+    if (!drillCatId) {
+      setDrillCatId(itemId);
+      return;
+    }
+    router.push(
+      `/transactions?type=expense&category=${encodeURIComponent(drillCatId)}&subcategory=${encodeURIComponent(itemId)}`
+    );
+  };
 
   const greeting = (() => {
     const h = new Date().getHours();
@@ -283,10 +292,10 @@ export function DashboardView() {
         </Link>
       )}
 
-      {/* Top Row: Net Worth Hero + 4 KPI Cards */}
+      {/* Top Row: Net Worth Hero + Clickable Income & Expense Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Hero Net Worth Card */}
-        <div className="lg:col-span-5 mw-hero-gradient rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between shadow-lg min-w-0">
+        <div className="lg:col-span-6 mw-hero-gradient rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between shadow-lg min-w-0">
           <div className="space-y-1 min-w-0">
             <div className="text-xs font-medium text-blue-100/85 uppercase tracking-wider">
               Net Worth
@@ -320,97 +329,194 @@ export function DashboardView() {
           </div>
         </div>
 
-        {/* 4 KPI Cards */}
-        <div className="lg:col-span-7 grid grid-cols-2 gap-3">
-          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+        {/* 2 Clickable KPI Cards: Income & Expense */}
+        <div className="lg:col-span-6 grid grid-cols-2 gap-3">
+          <Link
+            href="/transactions?type=income"
+            className="mw-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-w-0 hover:border-[var(--mw-income)] transition group"
+          >
             <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)]">Income</span>
+              <span className="text-xs font-semibold text-[var(--mw-text-muted)]">Income</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-income-soft)', color: 'var(--mw-income)' }}
               >
                 <ArrowDownLeft className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3 min-w-0">
-              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-income)' }}>
+            <div className="mt-4 min-w-0">
+              <div
+                className="text-lg sm:text-2xl font-extrabold tab-num truncate"
+                style={{ color: 'var(--mw-income)' }}
+              >
                 {formatIDR(periodSummary.income, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">{periodLabel}</div>
+              <div className="text-xs text-[var(--mw-text-dim)] mt-1 flex items-center justify-between gap-1">
+                <span className="truncate">{periodLabel}</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[var(--mw-text-dim)] group-hover:text-[var(--mw-income)] group-hover:translate-x-0.5 transition" />
+              </div>
             </div>
-          </div>
+          </Link>
 
-          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
+          <Link
+            href="/transactions?type=expense"
+            className="mw-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between min-w-0 hover:border-[var(--mw-expense)] transition group"
+          >
             <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)]">Expense</span>
+              <span className="text-xs font-semibold text-[var(--mw-text-muted)]">Expense</span>
               <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
+                className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
                 style={{ background: 'var(--mw-expense-soft)', color: 'var(--mw-expense)' }}
               >
                 <ArrowUpRight className="w-4 h-4" />
               </span>
             </div>
-            <div className="mt-3 min-w-0">
-              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-expense)' }}>
+            <div className="mt-4 min-w-0">
+              <div
+                className="text-lg sm:text-2xl font-extrabold tab-num truncate"
+                style={{ color: 'var(--mw-expense)' }}
+              >
                 {formatIDR(periodSummary.expense, privacy)}
               </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate">
-                {periodLabel}
+              <div className="text-xs text-[var(--mw-text-dim)] mt-1 flex items-center justify-between gap-1">
+                <span className="truncate">{periodLabel} · Detail kategori</span>
+                <ChevronRight className="w-3.5 h-3.5 shrink-0 text-[var(--mw-text-dim)] group-hover:text-[var(--mw-expense)] group-hover:translate-x-0.5 transition" />
               </div>
             </div>
-          </div>
-
-          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">Saving (Net)</span>
-              <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                style={{ background: 'var(--mw-saving-soft)', color: 'var(--mw-saving)' }}
-              >
-                <PiggyBank className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="mt-3 min-w-0">
-              <div className="text-base sm:text-xl font-bold tab-num truncate" style={{ color: 'var(--mw-saving)' }}>
-                {formatIDR(periodSummary.savingNet, privacy)}
-              </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 tab-num truncate">
-                Savings Rate: {periodSummary.savingsRate}%
-              </div>
-            </div>
-          </div>
-
-          <div className="mw-card rounded-2xl p-3.5 sm:p-4 flex flex-col justify-between min-w-0">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-xs font-medium text-[var(--mw-text-muted)] truncate">
-                Pengeluaran Mingguan
-              </span>
-              <span
-                className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
-                style={{ background: 'var(--mw-expense-soft)', color: 'var(--mw-expense)' }}
-              >
-                <CalendarRange className="w-4 h-4" />
-              </span>
-            </div>
-            <div className="mt-3 min-w-0">
-              <div
-                className="text-base sm:text-xl font-bold tab-num truncate"
-                style={{
-                  color: weeklyExpense.total > 0 ? 'var(--mw-expense)' : 'var(--mw-text)',
-                }}
-              >
-                {formatIDR(weeklyExpense.total, privacy)}
-              </div>
-              <div className="text-xs text-[var(--mw-text-dim)] mt-0.5 truncate tab-num">
-                Sen–Min · {weeklyExpense.count} tx
-                {weeklyExpense.todayTotal > 0
-                  ? ` · Hari ini ${formatIDRCompact(weeklyExpense.todayTotal, privacy)}`
-                  : ''}
-              </div>
-            </div>
-          </div>
+          </Link>
         </div>
       </div>
+
+      {/* Financial Allocation Pie Chart (Tier 1 / Tier 2 / Tier 3) */}
+      <section className="mw-card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--mw-text)]">Alokasi Keuangan</h2>
+            <p className="text-xs text-[var(--mw-text-muted)]">
+              Proporsi aset pada Tier 1 (Liquid), Tier 2 (Obligasi/PU/SBN), dan Tier 3 (Saham)
+            </p>
+          </div>
+          <Link
+            href="/settings#allocation-tiers"
+            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 transition"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--mw-primary)]" />
+            <span>Atur Tier</span>
+          </Link>
+        </div>
+
+        {allocation.total <= 0 ? (
+          <div className="py-8 text-center space-y-2 text-xs text-[var(--mw-text-muted)]">
+            <p>Belum ada saldo aset yang masuk ke Tier 1, Tier 2, atau Tier 3.</p>
+            <Link
+              href="/settings#allocation-tiers"
+              className="inline-flex items-center gap-1 font-semibold text-[var(--mw-primary)] hover:underline"
+            >
+              Atur pengelompokan Tier di Settings <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-4 h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={allocationChartData}
+                    dataKey="amount"
+                    nameKey="name"
+                    innerRadius={48}
+                    outerRadius={78}
+                    paddingAngle={2}
+                  >
+                    {allocationChartData.map((entry) => (
+                      <Cell key={entry.tier} fill={entry.color} stroke="none" />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      background: 'var(--mw-surface)',
+                      border: '1px solid var(--mw-border)',
+                      borderRadius: '12px',
+                      fontSize: '12px',
+                      color: 'var(--mw-text)',
+                    }}
+                    formatter={(value, _name, item) => {
+                      const pct = (item?.payload as { pct?: number } | undefined)?.pct ?? 0;
+                      return `${formatIDR(Number(value ?? 0), privacy)} (${formatPct(pct)})`;
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {allocation.tiers.map((t) => (
+                <div
+                  key={t.tier}
+                  className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mw-text)] min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ background: t.color }}
+                        />
+                        <span className="truncate">{t.shortName}</span>
+                      </span>
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[11px] font-bold tab-num shrink-0"
+                        style={{ background: `${t.color}20`, color: t.color }}
+                      >
+                        {formatPct(t.pct)}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[var(--mw-text-dim)] truncate">
+                      {t.subtitle}
+                    </div>
+                    <div className="text-sm sm:text-base font-extrabold tab-num text-[var(--mw-text)]">
+                      {formatIDR(t.amount, privacy)}
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-hidden">
+                      <div
+                        className="h-full rounded-full transition-all"
+                        style={{ width: `${Math.min(100, t.pct)}%`, background: t.color }}
+                      />
+                    </div>
+                  </div>
+
+                  {t.items.length > 0 ? (
+                    <div className="pt-2 border-t border-[var(--mw-border)] space-y-1">
+                      {t.items.slice(0, 3).map((item) => (
+                        <div
+                          key={`${item.kind}-${item.id}`}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="text-[var(--mw-text-muted)] truncate">
+                            {item.parentName ? `${item.parentName} · ${item.name}` : item.name}
+                          </span>
+                          <span className="font-semibold tab-num text-[var(--mw-text)] shrink-0">
+                            {formatIDRCompact(item.amount, privacy)}
+                          </span>
+                        </div>
+                      ))}
+                      {t.items.length > 3 && (
+                        <div className="text-[11px] text-[var(--mw-text-dim)]">
+                          +{t.items.length - 3} aset lainnya
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="pt-2 border-t border-[var(--mw-border)] text-[11px] text-[var(--mw-text-dim)]">
+                      Belum ada saldo di {t.shortName}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Live Wallet Strip */}
       <section className="space-y-2.5">
@@ -498,7 +604,7 @@ export function DashboardView() {
 
           <div className="h-56 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyTrend} margin={{ top: 8, right: 6, left: -16, bottom: 0 }}>
+              <BarChart data={monthlyTrend} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
                 <XAxis
                   dataKey="label"
                   tick={{ fill: 'var(--mw-text-dim)', fontSize: 12 }}
@@ -506,10 +612,11 @@ export function DashboardView() {
                   tickLine={false}
                 />
                 <YAxis
+                  width={48}
                   tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v) => (v === 0 ? '0' : `${Math.round(v / 1000)}rb`)}
+                  tickFormatter={(v) => formatAxisIDR(Number(v ?? 0))}
                 />
                 <Tooltip
                   cursor={{ fill: 'var(--mw-surface-2)' }}
@@ -537,7 +644,9 @@ export function DashboardView() {
                 {drillCatId ? `Detail: ${drillCatName}` : 'Komposisi Pengeluaran'}
               </h2>
               <p className="text-xs text-[var(--mw-text-muted)]">
-                {drillCatId ? 'Breakdown per sub-kategori' : 'Klik kategori untuk drill-down'}
+                {drillCatId
+                  ? 'Klik sub-kategori untuk lihat daftar transaksi'
+                  : 'Klik kategori untuk drill-down'}
               </p>
             </div>
             {drillCatId && (
@@ -580,9 +689,9 @@ export function DashboardView() {
                       paddingAngle={2}
                       onClick={(_, index) => {
                         const target = donutData[index];
-                        if (!drillCatId && target) setDrillCatId(target.id);
+                        if (target) handleDonutSelect(target.id);
                       }}
-                      className={!drillCatId ? 'cursor-pointer' : ''}
+                      className="cursor-pointer"
                     >
                       {donutData.map((entry) => (
                         <Cell key={entry.id} fill={entry.color} stroke="none" />
@@ -596,7 +705,10 @@ export function DashboardView() {
                         fontSize: '12px',
                         color: 'var(--mw-text)',
                       }}
-                      formatter={(value) => formatIDR(Number(value ?? 0), privacy)}
+                      formatter={(value, _name, item) => {
+                        const pct = (item?.payload as { pct?: number } | undefined)?.pct ?? 0;
+                        return `${formatIDR(Number(value ?? 0), privacy)} (${formatPct(pct)})`;
+                      }}
                     />
                   </PieChart>
                 </ResponsiveContainer>
@@ -607,11 +719,8 @@ export function DashboardView() {
                   <button
                     key={item.id}
                     type="button"
-                    disabled={Boolean(drillCatId)}
-                    onClick={() => !drillCatId && setDrillCatId(item.id)}
-                    className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs ${
-                      !drillCatId ? 'hover:bg-[var(--mw-surface-2)] cursor-pointer' : ''
-                    }`}
+                    onClick={() => handleDonutSelect(item.id)}
+                    className="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-left text-xs hover:bg-[var(--mw-surface-2)] cursor-pointer transition group"
                   >
                     <span className="inline-flex items-center gap-2 min-w-0">
                       <span
@@ -620,8 +729,14 @@ export function DashboardView() {
                       />
                       <span className="text-[var(--mw-text)] truncate">{item.name}</span>
                     </span>
-                    <span className="font-semibold tab-num text-[var(--mw-text-muted)] shrink-0">
-                      {formatIDRCompact(item.value, privacy)}
+                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                      <span className="font-semibold tab-num text-[var(--mw-text-muted)]">
+                        {formatIDRCompact(item.value, privacy)}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tab-num bg-[var(--mw-surface-2)] text-[var(--mw-text)]">
+                        {formatPct(item.pct)}
+                      </span>
+                      <ChevronRight className="w-3 h-3 text-[var(--mw-text-dim)] group-hover:text-[var(--mw-primary)] transition" />
                     </span>
                   </button>
                 ))}
@@ -631,10 +746,10 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Bottom Row: Budget Bulan Ini + Goals + Transaksi Terakhir */}
+      {/* Bottom Row: Budget Bulan Ini + Goals */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Budget Progress */}
-        <div className="lg:col-span-4 mw-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="lg:col-span-6 mw-card rounded-2xl p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[var(--mw-text)]">Budget Bulan Ini</h2>
             <Link href="/budget" className="text-xs font-semibold text-[var(--mw-primary)] hover:underline">
@@ -677,7 +792,7 @@ export function DashboardView() {
         </div>
 
         {/* Goals Preview */}
-        <div className="lg:col-span-4 mw-card rounded-2xl p-4 sm:p-5 space-y-3.5">
+        <div className="lg:col-span-6 mw-card rounded-2xl p-4 sm:p-5 space-y-3.5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[var(--mw-text)]">Target Tabungan</h2>
             <Link href="/goals" className="text-xs font-semibold text-[var(--mw-primary)] hover:underline">
@@ -726,87 +841,6 @@ export function DashboardView() {
               );
             })}
           </div>
-        </div>
-
-        {/* Recent Transactions */}
-        <div className="lg:col-span-4 mw-card rounded-2xl p-4 sm:p-5 space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[var(--mw-text)]">Transaksi Terakhir</h2>
-            <Link
-              href="/transactions"
-              className="text-xs font-semibold text-[var(--mw-primary)] hover:underline"
-            >
-              Riwayat
-            </Link>
-          </div>
-
-          {recentTx.length === 0 ? (
-            <div className="py-8 text-center text-xs text-[var(--mw-text-muted)] space-y-2">
-              <p>Belum ada transaksi tercatat.</p>
-              <p className="text-[var(--mw-text-dim)]">
-                Tekan tombol <b>+</b> (atau tombol <kbd className="font-mono">N</kbd> di desktop) untuk mulai.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-1.5">
-              {recentTx.map((tx) => {
-                const sub = tx.subcategoryId ? subById.get(tx.subcategoryId) : undefined;
-                const cat = sub ? catById.get(sub.categoryId) : undefined;
-                const fromW = walletById.get(tx.walletId);
-                const toW = tx.toWalletId ? walletById.get(tx.toWalletId) : undefined;
-
-                const title =
-                  tx.type === 'transfer'
-                    ? `${fromW?.name ?? 'Wallet'} → ${toW?.name ?? 'Wallet'}`
-                    : tx.type === 'adjustment'
-                      ? `Rekonsiliasi · ${fromW?.name ?? ''}`
-                      : sub?.name ?? cat?.name ?? tx.type;
-
-                const color =
-                  tx.type === 'income'
-                    ? 'var(--mw-income)'
-                    : tx.type === 'expense'
-                      ? 'var(--mw-expense)'
-                      : tx.type === 'saving' || tx.type === 'saving_withdrawal'
-                        ? 'var(--mw-saving)'
-                        : 'var(--mw-transfer)';
-
-                const sign =
-                  tx.type === 'income'
-                    ? '+'
-                    : tx.type === 'expense'
-                      ? '−'
-                      : tx.type === 'adjustment'
-                        ? tx.amount >= 0
-                          ? '+'
-                          : '−'
-                        : '';
-
-                return (
-                  <button
-                    key={tx.id}
-                    type="button"
-                    onClick={() => openQuickInput({ mode: 'edit', transaction: tx })}
-                    className="w-full p-2.5 rounded-xl hover:bg-[var(--mw-surface-2)] flex items-center justify-between gap-2.5 text-left cursor-pointer transition"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[var(--mw-text)] truncate">
-                        {title}
-                      </div>
-                      <div className="text-xs text-[var(--mw-text-dim)] truncate">
-                        {formatDateID(tx.date, today)} · {fromW?.name}
-                        {tx.note ? ` · ${tx.note}` : ''}
-                      </div>
-                    </div>
-                    <div className="text-xs font-bold tab-num shrink-0" style={{ color }}>
-                      {sign}
-                      {formatIDR(Math.abs(tx.amount), privacy)}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
       </div>
     </div>

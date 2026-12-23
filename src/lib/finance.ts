@@ -1,4 +1,5 @@
 import type {
+  AllocationTier,
   AppDataset,
   Category,
   CategoryBudgetStatus,
@@ -42,6 +43,27 @@ export function formatIDRCompact(amount: number, privacyMode = false): string {
     return `${sign}Rp${Math.round(abs / 1_000)}rb`;
   }
   return `${sign}Rp${Math.round(abs)}`;
+}
+
+/**
+ * Formats Rupiah values cleanly for chart Y-axis ticks without "Rp" prefix:
+ * 0 -> "0", 500_000 -> "500rb", 5_000_000 -> "5jt", 1_500_000 -> "1,5jt", 1_000_000_000 -> "1M"
+ */
+export function formatAxisIDR(amount: number): string {
+  const rounded = Math.round(amount || 0);
+  if (rounded === 0) return '0';
+  const sign = rounded < 0 ? '-' : '';
+  const abs = Math.abs(rounded);
+  if (abs >= 1_000_000_000) {
+    return `${sign}${(abs / 1_000_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}M`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toFixed(1).replace(/\.0$/, '').replace('.', ',')}jt`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}${Math.round(abs / 1_000)}rb`;
+  }
+  return `${sign}${abs}`;
 }
 
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -311,6 +333,207 @@ export function calculateNetWorth(balances: WalletBalanceSummary[]) {
     totalLiabilities,
     netWorth: totalAssets - totalLiabilities,
   };
+}
+
+// ==================== FINANCIAL ALLOCATION (TIER 1 / 2 / 3) ====================
+
+export type ActiveAllocationTier = Exclude<AllocationTier, 'none'>;
+
+export interface AllocationTierMeta {
+  id: ActiveAllocationTier;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  color: string;
+}
+
+export const ALLOCATION_TIER_ORDER: ActiveAllocationTier[] = ['tier1', 'tier2', 'tier3'];
+
+export const ALLOCATION_TIER_META: Record<ActiveAllocationTier, AllocationTierMeta> = {
+  tier1: {
+    id: 'tier1',
+    name: 'Tier 1 · Liquid',
+    shortName: 'Tier 1',
+    subtitle: 'Kas, Bank, E-Wallet',
+    color: '#2563eb',
+  },
+  tier2: {
+    id: 'tier2',
+    name: 'Tier 2 · Obligasi / PU / SBN',
+    shortName: 'Tier 2',
+    subtitle: 'Pasar Uang, Obligasi, SBN, Emas',
+    color: '#10b981',
+  },
+  tier3: {
+    id: 'tier3',
+    name: 'Tier 3 · Saham / High Risk',
+    shortName: 'Tier 3',
+    subtitle: 'Saham, Reksa Dana Saham',
+    color: '#f59e0b',
+  },
+};
+
+export const ALLOCATION_TIER_OPTIONS: { value: AllocationTier; label: string }[] = [
+  { value: 'tier1', label: 'Tier 1 (Liquid)' },
+  { value: 'tier2', label: 'Tier 2 (Obligasi / PU / SBN)' },
+  { value: 'tier3', label: 'Tier 3 (Saham / High Risk)' },
+  { value: 'none', label: 'Tidak Dihitung' },
+];
+
+export function isAllocationTier(value: unknown): value is AllocationTier {
+  return value === 'tier1' || value === 'tier2' || value === 'tier3' || value === 'none';
+}
+
+export function getDefaultWalletAllocationTier(wallet: Wallet): AllocationTier {
+  if (wallet.kind === 'liability' || wallet.group === 'credit') return 'none';
+  if (wallet.group === 'investment') return 'tier2';
+  return 'tier1';
+}
+
+export function getDefaultProductAllocationTier(product: InvestmentProduct): AllocationTier {
+  if (product.assetClass === 'saham' || product.assetClass === 'reksa_saham') return 'tier3';
+  return 'tier2';
+}
+
+export function getEffectiveWalletTier(
+  wallet: Wallet,
+  overrides?: Record<string, AllocationTier>
+): AllocationTier {
+  const override = overrides?.[wallet.id];
+  if (isAllocationTier(override)) return override;
+  if (isAllocationTier(wallet.allocationTier)) return wallet.allocationTier;
+  return getDefaultWalletAllocationTier(wallet);
+}
+
+export function getEffectiveProductTier(
+  product: InvestmentProduct,
+  overrides?: Record<string, AllocationTier>
+): AllocationTier {
+  const override = overrides?.[product.id];
+  if (isAllocationTier(override)) return override;
+  if (isAllocationTier(product.allocationTier)) return product.allocationTier;
+  return getDefaultProductAllocationTier(product);
+}
+
+export function parseAllocationTierOverrides(preferences?: Record<string, string>): {
+  walletTiers: Record<string, AllocationTier>;
+  productTiers: Record<string, AllocationTier>;
+} {
+  const parseMap = (raw?: string): Record<string, AllocationTier> => {
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return {};
+      const out: Record<string, AllocationTier> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (isAllocationTier(v)) out[k] = v;
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  };
+  return {
+    walletTiers: parseMap(preferences?.allocation_wallet_tiers),
+    productTiers: parseMap(preferences?.allocation_product_tiers),
+  };
+}
+
+export interface AllocationHoldingItem {
+  id: string;
+  kind: 'wallet' | 'product';
+  name: string;
+  parentName?: string;
+  amount: number;
+}
+
+export interface AllocationTierSummary {
+  tier: ActiveAllocationTier;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  color: string;
+  amount: number;
+  pct: number;
+  items: AllocationHoldingItem[];
+}
+
+export interface FinancialAllocationSummary {
+  total: number;
+  tiers: AllocationTierSummary[];
+}
+
+export function calculateFinancialAllocation(
+  walletBalances: WalletBalanceSummary[],
+  investmentProducts: InvestmentProduct[],
+  walletTierOverrides?: Record<string, AllocationTier>,
+  productTierOverrides?: Record<string, AllocationTier>
+): FinancialAllocationSummary {
+  const buckets: Record<ActiveAllocationTier, { amount: number; items: AllocationHoldingItem[] }> = {
+    tier1: { amount: 0, items: [] },
+    tier2: { amount: 0, items: [] },
+    tier3: { amount: 0, items: [] },
+  };
+
+  for (const entry of walletBalances) {
+    const w = entry.wallet;
+    if (!w.includeInTotal || w.archived || w.hidden) continue;
+    if (w.kind === 'liability' || w.group === 'credit') continue;
+
+    if (w.group === 'investment') {
+      const products = investmentProducts.filter((p) => p.walletId === w.id);
+      const hasActiveProducts = products.some((p) => p.investedAmount > 0 || p.marketValue > 0);
+      if (hasActiveProducts) {
+        for (const prod of products) {
+          const val = Math.max(0, prod.marketValue);
+          if (val <= 0) continue;
+          const tier = getEffectiveProductTier(prod, productTierOverrides);
+          if (tier === 'none') continue;
+          buckets[tier].amount += val;
+          buckets[tier].items.push({
+            id: prod.id,
+            kind: 'product',
+            name: prod.name,
+            parentName: w.name,
+            amount: val,
+          });
+        }
+        continue;
+      }
+    }
+
+    const bal = Math.max(0, entry.balance);
+    if (bal <= 0) continue;
+    const tier = getEffectiveWalletTier(w, walletTierOverrides);
+    if (tier === 'none') continue;
+    buckets[tier].amount += bal;
+    buckets[tier].items.push({
+      id: w.id,
+      kind: 'wallet',
+      name: w.name,
+      amount: bal,
+    });
+  }
+
+  const total = buckets.tier1.amount + buckets.tier2.amount + buckets.tier3.amount;
+
+  const tiers: AllocationTierSummary[] = ALLOCATION_TIER_ORDER.map((tierId) => {
+    const meta = ALLOCATION_TIER_META[tierId];
+    const bucket = buckets[tierId];
+    const pct = total > 0 ? Math.round((bucket.amount / total) * 1000) / 10 : 0;
+    return {
+      tier: tierId,
+      name: meta.name,
+      shortName: meta.shortName,
+      subtitle: meta.subtitle,
+      color: meta.color,
+      amount: bucket.amount,
+      pct,
+      items: [...bucket.items].sort((a, b) => b.amount - a.amount),
+    };
+  });
+
+  return { total, tiers };
 }
 
 // ==================== PERIOD FILTERING & SUMMARY ====================

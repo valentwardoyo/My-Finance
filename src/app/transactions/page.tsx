@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { TransactionsView } from '@/components/TransactionsView';
 
@@ -6,5 +7,9 @@ export const metadata: Metadata = {
 };
 
 export default function TransactionsPage() {
-  return <TransactionsView />;
+  return (
+    <Suspense fallback={null}>
+      <TransactionsView />
+    </Suspense>
+  );
 }

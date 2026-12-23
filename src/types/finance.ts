@@ -8,6 +8,8 @@ export type WalletGroup =
 
 export type WalletKind = 'asset' | 'liability';
 
+export type AllocationTier = 'tier1' | 'tier2' | 'tier3' | 'none';
+
 export type CategoryType = 'income' | 'expense' | 'saving';
 
 export type TransactionType =
@@ -66,6 +68,7 @@ export interface Wallet {
   hidden: boolean;
   archived: boolean;
   sortOrder: number;
+  allocationTier?: AllocationTier;
 }
 
 export interface WalletValuation {
@@ -87,6 +90,7 @@ export interface InvestmentProduct {
   color: string;
   updatedAt: string; // YYYY-MM-DD
   sortOrder: number;
+  allocationTier?: AllocationTier;
 }
 
 export interface Category {

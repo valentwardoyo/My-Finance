@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -12,6 +12,7 @@ import {
   FlaskConical,
   HardDrive,
   KeyRound,
+  Layers,
   Lock,
   LogOut,
   Monitor,
@@ -30,9 +31,18 @@ import {
 } from 'lucide-react';
 import { DynamicIcon } from '@/components/IconMap';
 import { useWallet } from '@/context/WalletContext';
-import { buildGoogleSheetsPayload, formatIDR, parseAmountExpression, transactionsToCSV } from '@/lib/finance';
+import {
+  ALLOCATION_TIER_OPTIONS,
+  buildGoogleSheetsPayload,
+  calculateFinancialAllocation,
+  formatIDR,
+  getEffectiveProductTier,
+  getEffectiveWalletTier,
+  parseAmountExpression,
+  transactionsToCSV,
+} from '@/lib/finance';
 import { todayISO, WALLET_GROUP_LABELS, WALLET_GROUP_ORDER } from '@/lib/seed';
-import type { QuickTemplate, ViewModePreference, WalletGroup } from '@/types/finance';
+import type { AllocationTier, QuickTemplate, ViewModePreference, WalletGroup } from '@/types/finance';
 
 const APPS_SCRIPT_SNIPPET = `function doPost(e) {
   var data = JSON.parse(e.postData.contents);
@@ -67,6 +77,10 @@ export function SettingsView() {
     loadThreeMonthDummyData,
     removeDummyData,
     walletBalances,
+    walletTierOverrides,
+    productTierOverrides,
+    setWalletAllocationTier,
+    setProductAllocationTier,
     addWallet,
     updateWallet,
     deleteWallet,
@@ -134,6 +148,47 @@ export function SettingsView() {
   const [tplNote, setTplNote] = useState('');
 
   const activeWallets = dataset.wallets.filter((w) => !w.archived && !w.hidden);
+
+  const allocationPreview = useMemo(
+    () =>
+      calculateFinancialAllocation(
+        walletBalances,
+        dataset.investmentProducts,
+        walletTierOverrides,
+        productTierOverrides
+      ),
+    [walletBalances, dataset.investmentProducts, walletTierOverrides, productTierOverrides]
+  );
+
+  const invWalletsWithProducts = useMemo(() => {
+    const ids = new Set<string>();
+    for (const w of dataset.wallets) {
+      if (w.group !== 'investment') continue;
+      const prods = dataset.investmentProducts.filter((p) => p.walletId === w.id);
+      if (prods.some((p) => p.investedAmount > 0 || p.marketValue > 0)) {
+        ids.add(w.id);
+      }
+    }
+    return ids;
+  }, [dataset.investmentProducts, dataset.wallets]);
+
+  const allocatableWallets = useMemo(
+    () =>
+      dataset.wallets.filter(
+        (w) =>
+          !w.archived &&
+          !w.hidden &&
+          w.kind !== 'liability' &&
+          w.group !== 'credit' &&
+          !invWalletsWithProducts.has(w.id)
+      ),
+    [dataset.wallets, invWalletsWithProducts]
+  );
+
+  const walletNameById = useMemo(
+    () => new Map(dataset.wallets.map((w) => [w.id, w.name])),
+    [dataset.wallets]
+  );
 
   const openCreateTpl = () => {
     const firstExpSub = dataset.subcategories.find((s) => {
@@ -589,6 +644,150 @@ export function SettingsView() {
             );
           })}
         </div>
+      </section>
+
+      {/* Financial Allocation Tier Settings (Tier 1 / Tier 2 / Tier 3) */}
+      <section id="allocation-tiers" className="mw-card rounded-2xl p-5 space-y-4 text-xs">
+        <div className="flex items-center gap-2">
+          <Layers className="w-4 h-4 text-[var(--mw-primary)]" />
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--mw-text)]">
+              Alokasi Keuangan (Tier 1 / Tier 2 / Tier 3)
+            </h2>
+            <p className="text-[var(--mw-text-muted)]">
+              Pastikan setiap saldo dompet dan produk investasimu masuk ke Tier yang tepat untuk Pie Chart di Dashboard
+            </p>
+          </div>
+        </div>
+
+        {/* Live 3-Tier Summary */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          {allocationPreview.tiers.map((t) => (
+            <div
+              key={t.tier}
+              className="p-3 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1"
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--mw-text)] truncate">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ background: t.color }}
+                  />
+                  <span className="truncate">{t.shortName}</span>
+                </span>
+                <span className="font-bold tab-num" style={{ color: t.color }}>
+                  {t.pct.toFixed(1).replace(/\.0$/, '').replace('.', ',')}%
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--mw-text-dim)] truncate">{t.subtitle}</div>
+              <div className="font-bold tab-num text-sm text-[var(--mw-text)]">
+                {formatIDR(t.amount, dataset.profile.privacyMode)}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Wallets & Banks Tier Mapping */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--mw-text-muted)]">
+            Dompet &amp; Bank ({allocatableWallets.length})
+          </div>
+          {allocatableWallets.length === 0 ? (
+            <div className="px-3 py-2 rounded-xl bg-[var(--mw-surface-2)]/40 text-[var(--mw-text-dim)]">
+              Tidak ada dompet aktif untuk diatur.
+            </div>
+          ) : (
+            <div className="divide-y divide-[var(--mw-border)] rounded-2xl border border-[var(--mw-border)] bg-[var(--mw-surface-2)]/50">
+              {allocatableWallets.map((w) => {
+                const bal = walletBalances.find((b) => b.wallet.id === w.id)?.balance ?? w.openingBalance;
+                const currentTier = getEffectiveWalletTier(w, walletTierOverrides);
+                return (
+                  <div
+                    key={w.id}
+                    className="px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-7 h-7 rounded-xl flex items-center justify-center shrink-0"
+                        style={{ background: `${w.color}20`, color: w.color }}
+                      >
+                        <DynamicIcon name={w.icon} className="w-3.5 h-3.5" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--mw-text)] truncate">{w.name}</div>
+                        <div className="text-[11px] text-[var(--mw-text-muted)] tab-num">
+                          {WALLET_GROUP_LABELS[w.group]} · {formatIDR(bal, dataset.profile.privacyMode)}
+                        </div>
+                      </div>
+                    </div>
+                    <select
+                      aria-label={`Tier untuk ${w.name}`}
+                      value={currentTier}
+                      onChange={(e) => setWalletAllocationTier(w.id, e.target.value as AllocationTier)}
+                      className="w-full sm:w-52 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)] cursor-pointer shrink-0"
+                    >
+                      {ALLOCATION_TIER_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Investment Products Tier Mapping */}
+        {dataset.investmentProducts.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--mw-text-muted)]">
+              Produk Investasi ({dataset.investmentProducts.length})
+            </div>
+            <div className="divide-y divide-[var(--mw-border)] rounded-2xl border border-[var(--mw-border)] bg-[var(--mw-surface-2)]/50">
+              {dataset.investmentProducts.map((prod) => {
+                const parentName = walletNameById.get(prod.walletId) ?? 'Investasi';
+                const currentTier = getEffectiveProductTier(prod, productTierOverrides);
+                return (
+                  <div
+                    key={prod.id}
+                    className="px-3.5 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-3 h-3 rounded-full shrink-0"
+                        style={{ background: prod.color }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[var(--mw-text)] truncate">
+                          {parentName} · {prod.name}
+                        </div>
+                        <div className="text-[11px] text-[var(--mw-text-muted)] tab-num">
+                          Nilai Pasar: {formatIDR(prod.marketValue, dataset.profile.privacyMode)}
+                        </div>
+                      </div>
+                    </div>
+                    <select
+                      aria-label={`Tier untuk ${prod.name}`}
+                      value={currentTier}
+                      onChange={(e) =>
+                        setProductAllocationTier(prod.id, e.target.value as AllocationTier)
+                      }
+                      className="w-full sm:w-52 px-2.5 py-1.5 rounded-xl text-xs font-medium bg-[var(--mw-surface)] border border-[var(--mw-border)] text-[var(--mw-text)] focus:outline-none focus:border-[var(--mw-primary)] cursor-pointer shrink-0"
+                    >
+                      {ALLOCATION_TIER_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Quick Access Templates */}

@@ -6,6 +6,7 @@ import {
   buildDailyExpenseHeatmap,
   buildPeriodOptions,
   calculateCategoryBudgets,
+  calculateFinancialAllocation,
   calculateGoalProgress,
   calculateMoMComparison,
   calculateNetWorth,
@@ -13,6 +14,7 @@ import {
   calculateWalletBalances,
   calculateWeeklyExpenseSummary,
   calculateZeroBasedAllocation,
+  formatAxisIDR,
   formatIDR,
   generateInviteCode,
   getPeriodRange,
@@ -834,6 +836,72 @@ describe('Weekly Monday–Sunday Expense, Custom Seeds & Budget Scaling', () => 
 
     const tplLabels = createSeedTemplates().map((t) => t.label);
     expect(tplLabels).toEqual(['Jajan', 'Makan', 'Belanja']);
+  });
+});
+
+describe('formatAxisIDR & calculateFinancialAllocation', () => {
+  it('formats chart Y-axis ticks cleanly as jt/rb/M instead of 5000rb', () => {
+    expect(formatAxisIDR(0)).toBe('0');
+    expect(formatAxisIDR(500_000)).toBe('500rb');
+    expect(formatAxisIDR(1_500_000)).toBe('1,5jt');
+    expect(formatAxisIDR(5_000_000)).toBe('5jt');
+    expect(formatAxisIDR(1_200_000_000)).toBe('1,2M');
+  });
+
+  it('allocates wallets and investment products into Tier 1 / 2 / 3 with overrides and no double counting', () => {
+    const wallets = createSeedWallets('2026-12-01').map((w) => {
+      if (w.id === 'w_jago') return { ...w, openingBalance: 5_000_000 };
+      if (w.id === 'w_bibit') return { ...w, openingBalance: 0 };
+      return w;
+    });
+    const products: InvestmentProduct[] = [
+      {
+        id: 'p_ob',
+        walletId: 'w_bibit',
+        goalId: null,
+        name: 'Obligasi',
+        assetClass: 'obligasi',
+        investedAmount: 3_000_000,
+        marketValue: 3_000_000,
+        color: '#10b981',
+        updatedAt: '2026-12-01',
+        sortOrder: 1,
+      },
+      {
+        id: 'p_sh',
+        walletId: 'w_bibit',
+        goalId: null,
+        name: 'Saham',
+        assetClass: 'saham',
+        investedAmount: 2_000_000,
+        marketValue: 2_000_000,
+        color: '#f59e0b',
+        updatedAt: '2026-12-01',
+        sortOrder: 2,
+      },
+    ];
+    const balances = calculateWalletBalances(wallets, [], [], products);
+    const alloc = calculateFinancialAllocation(balances, products);
+    expect(alloc.total).toBe(10_000_000);
+    expect(alloc.tiers.find((t) => t.tier === 'tier1')?.amount).toBe(5_000_000);
+    expect(alloc.tiers.find((t) => t.tier === 'tier1')?.pct).toBe(50);
+    expect(alloc.tiers.find((t) => t.tier === 'tier2')?.amount).toBe(3_000_000);
+    expect(alloc.tiers.find((t) => t.tier === 'tier2')?.pct).toBe(30);
+    expect(alloc.tiers.find((t) => t.tier === 'tier3')?.amount).toBe(2_000_000);
+    expect(alloc.tiers.find((t) => t.tier === 'tier3')?.pct).toBe(20);
+
+    // Override Jago to tier2 and exclude Saham (none)
+    const overridden = calculateFinancialAllocation(
+      balances,
+      products,
+      { w_jago: 'tier2' },
+      { p_sh: 'none' }
+    );
+    expect(overridden.total).toBe(8_000_000);
+    expect(overridden.tiers.find((t) => t.tier === 'tier1')?.amount).toBe(0);
+    expect(overridden.tiers.find((t) => t.tier === 'tier2')?.amount).toBe(8_000_000);
+    expect(overridden.tiers.find((t) => t.tier === 'tier2')?.pct).toBe(100);
+    expect(overridden.tiers.find((t) => t.tier === 'tier3')?.amount).toBe(0);
   });
 });
 

@@ -20,6 +20,7 @@ import {
   formatIDR,
   generateInviteCode,
   getPeriodRange,
+  parseAllocationTierOverrides,
 } from '@/lib/finance';
 import { createInitialDataset, createSeedTemplates, todayISO } from '@/lib/seed';
 import {
@@ -42,6 +43,7 @@ import {
 } from '@/lib/storage/repository';
 import { getSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import type {
+  AllocationTier,
   AppDataset,
   Category,
   Goal,
@@ -102,6 +104,10 @@ interface WalletContextValue {
   walletBalances: WalletBalanceSummary[];
   visibleWalletBalances: WalletBalanceSummary[];
   netWorth: ReturnType<typeof calculateNetWorth>;
+  walletTierOverrides: Record<string, AllocationTier>;
+  productTierOverrides: Record<string, AllocationTier>;
+  setWalletAllocationTier: (walletId: string, tier: AllocationTier) => void;
+  setProductAllocationTier: (productId: string, tier: AllocationTier) => void;
   recentWalletIds: string[];
   // Quick Input modal
   quickInputOpen: boolean;
@@ -1940,6 +1946,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (prev.aiMemory.preferences?.synced_wallet_goals) {
         keptPrefs.synced_wallet_goals = prev.aiMemory.preferences.synced_wallet_goals;
       }
+      if (prev.aiMemory.preferences?.allocation_wallet_tiers) {
+        keptPrefs.allocation_wallet_tiers = prev.aiMemory.preferences.allocation_wallet_tiers;
+      }
+      if (prev.aiMemory.preferences?.allocation_product_tiers) {
+        keptPrefs.allocation_product_tiers = prev.aiMemory.preferences.allocation_product_tiers;
+      }
       if (authMode === 'supabase' && cloudUserId) {
         getSupabaseBrowserClient()
           ?.from('ai_memory')
@@ -2117,6 +2129,79 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setReceiptScannerOpen(false);
   }, []);
 
+  const { walletTiers: walletTierOverrides, productTiers: productTierOverrides } = useMemo(
+    () => parseAllocationTierOverrides(dataset.aiMemory.preferences),
+    [dataset.aiMemory.preferences]
+  );
+
+  const setWalletAllocationTier = useCallback(
+    (walletId: string, tier: AllocationTier) => {
+      commitDataset((prev) => {
+        const parsed = parseAllocationTierOverrides(prev.aiMemory.preferences);
+        const nextWalletTiers = { ...parsed.walletTiers, [walletId]: tier };
+        const nextPrefs: Record<string, string> = {
+          ...prev.aiMemory.preferences,
+          allocation_wallet_tiers: JSON.stringify(nextWalletTiers),
+        };
+        const nextMem = { ...prev.aiMemory, preferences: nextPrefs };
+        if (authMode === 'supabase' && cloudUserId) {
+          getSupabaseBrowserClient()
+            ?.from('ai_memory')
+            .upsert({
+              owner_id: cloudUserId,
+              patterns: nextMem.patterns,
+              preferences: nextPrefs,
+              feedback_log: nextMem.feedbackLog,
+              updated_at: new Date().toISOString(),
+            })
+            .then(({ error }) => reportCloudWriteError('tier alokasi', error));
+        }
+        return {
+          ...prev,
+          wallets: prev.wallets.map((w) => (w.id === walletId ? { ...w, allocationTier: tier } : w)),
+          aiMemory: nextMem,
+        };
+      });
+      showToast('Tier alokasi dompet diperbarui');
+    },
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError, showToast]
+  );
+
+  const setProductAllocationTier = useCallback(
+    (productId: string, tier: AllocationTier) => {
+      commitDataset((prev) => {
+        const parsed = parseAllocationTierOverrides(prev.aiMemory.preferences);
+        const nextProductTiers = { ...parsed.productTiers, [productId]: tier };
+        const nextPrefs: Record<string, string> = {
+          ...prev.aiMemory.preferences,
+          allocation_product_tiers: JSON.stringify(nextProductTiers),
+        };
+        const nextMem = { ...prev.aiMemory, preferences: nextPrefs };
+        if (authMode === 'supabase' && cloudUserId) {
+          getSupabaseBrowserClient()
+            ?.from('ai_memory')
+            .upsert({
+              owner_id: cloudUserId,
+              patterns: nextMem.patterns,
+              preferences: nextPrefs,
+              feedback_log: nextMem.feedbackLog,
+              updated_at: new Date().toISOString(),
+            })
+            .then(({ error }) => reportCloudWriteError('tier alokasi', error));
+        }
+        return {
+          ...prev,
+          investmentProducts: prev.investmentProducts.map((p) =>
+            p.id === productId ? { ...p, allocationTier: tier } : p
+          ),
+          aiMemory: nextMem,
+        };
+      });
+      showToast('Tier alokasi produk investasi diperbarui');
+    },
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError, showToast]
+  );
+
   const value: WalletContextValue = {
     loading,
     syncingCloud,
@@ -2134,6 +2219,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     walletBalances,
     visibleWalletBalances,
     netWorth,
+    walletTierOverrides,
+    productTierOverrides,
+    setWalletAllocationTier,
+    setProductAllocationTier,
     recentWalletIds,
     quickInputOpen,
     quickInputPreset,
