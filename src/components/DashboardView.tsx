@@ -7,6 +7,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  Calculator,
   Camera,
   ChevronLeft,
   ChevronRight,
@@ -28,6 +29,7 @@ import {
   YAxis,
 } from 'recharts';
 import { DynamicIcon } from '@/components/IconMap';
+import { RebalanceCalculatorModal } from '@/components/RebalanceCalculatorModal';
 import { useWallet } from '@/context/WalletContext';
 import { generateFinancialInsights } from '@/lib/advisor';
 import {
@@ -53,6 +55,7 @@ export function DashboardView() {
     netWorth,
     walletTierOverrides,
     productTierOverrides,
+    allocationTierTargets,
     openQuickInput,
     openReceiptScanner,
     loadThreeMonthDummyData,
@@ -81,6 +84,7 @@ export function DashboardView() {
 
   // Donut drill-down state: null = top-level categories, string = specific categoryId
   const [drillCatId, setDrillCatId] = useState<string | null>(null);
+  const [rebalanceOpen, setRebalanceOpen] = useState(false);
 
   const investmentSummary = useMemo(() => {
     const invWallets = visibleWalletBalances.filter((b) => b.wallet.group === 'investment');
@@ -386,13 +390,23 @@ export function DashboardView() {
       <section className="mw-card rounded-2xl p-3.5 sm:p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[var(--mw-text)]">Alokasi Keuangan</h2>
-          <Link
-            href="/settings#allocation-tiers"
-            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1 transition"
-          >
-            <SlidersHorizontal className="w-3 h-3 text-[var(--mw-primary)]" />
-            <span>Atur Tier</span>
-          </Link>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setRebalanceOpen(true)}
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--mw-primary-soft)] hover:opacity-90 text-[var(--mw-primary)] inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              <Calculator className="w-3 h-3" />
+              <span>Kalkulator</span>
+            </button>
+            <Link
+              href="/settings#allocation-tiers"
+              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1 transition"
+            >
+              <SlidersHorizontal className="w-3 h-3 text-[var(--mw-primary)]" />
+              <span>Atur Tier</span>
+            </Link>
+          </div>
         </div>
 
         {allocation.total <= 0 ? (
@@ -407,42 +421,55 @@ export function DashboardView() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {allocation.tiers.map((t) => (
-              <div
-                key={t.tier}
-                className="px-3 py-2.5 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
+            {allocation.tiers.map((t) => {
+              const targetPct = allocationTierTargets[t.tier];
+              return (
+                <div
+                  key={t.tier}
+                  className="px-3 py-2.5 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ background: t.color }}
+                      />
+                      <span className="text-xs font-semibold text-[var(--mw-text)] shrink-0">
+                        {t.shortName}
+                      </span>
+                      <span className="text-[11px] text-[var(--mw-text-dim)] truncate">
+                        · {t.subtitle}
+                      </span>
+                    </div>
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
-                      style={{ background: t.color }}
-                    />
-                    <span className="text-xs font-semibold text-[var(--mw-text)] shrink-0">
-                      {t.shortName}
-                    </span>
-                    <span className="text-[11px] text-[var(--mw-text-dim)] truncate">
-                      · {t.subtitle}
+                      className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tab-num shrink-0"
+                      style={{ background: `${t.color}20`, color: t.color }}
+                    >
+                      {formatPct(t.pct)}
                     </span>
                   </div>
-                  <span
-                    className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tab-num shrink-0"
-                    style={{ background: `${t.color}20`, color: t.color }}
-                  >
-                    {formatPct(t.pct)}
-                  </span>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="text-sm font-bold tab-num text-[var(--mw-text)] leading-tight truncate">
+                      {formatIDR(t.amount, privacy)}
+                    </div>
+                    <span className="text-[10px] text-[var(--mw-text-dim)] tab-num shrink-0">
+                      Target {formatPct(targetPct)}
+                    </span>
+                  </div>
+                  <div className="relative h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-visible">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${Math.min(100, t.pct)}%`, background: t.color }}
+                    />
+                    <div
+                      title={`Target ${formatPct(targetPct)}`}
+                      className="absolute top-[-1px] bottom-[-1px] w-0.5 rounded-full bg-[var(--mw-text)]/60"
+                      style={{ left: `${Math.min(100, Math.max(0, targetPct))}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="text-sm font-bold tab-num text-[var(--mw-text)] leading-tight">
-                  {formatIDR(t.amount, privacy)}
-                </div>
-                <div className="h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${Math.min(100, t.pct)}%`, background: t.color }}
-                  />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -772,6 +799,8 @@ export function DashboardView() {
           </div>
         </div>
       </div>
+
+      <RebalanceCalculatorModal open={rebalanceOpen} onClose={() => setRebalanceOpen(false)} />
     </div>
   );
 }

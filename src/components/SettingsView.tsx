@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import {
+  Calculator,
   Check,
   Cloud,
   Copy,
@@ -30,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { DynamicIcon } from '@/components/IconMap';
+import { RebalanceCalculatorModal } from '@/components/RebalanceCalculatorModal';
 import { useWallet } from '@/context/WalletContext';
 import {
   ALLOCATION_TIER_OPTIONS,
@@ -79,6 +81,7 @@ export function SettingsView() {
     walletBalances,
     walletTierOverrides,
     productTierOverrides,
+    allocationTierTargets,
     setWalletAllocationTier,
     setProductAllocationTier,
     addWallet,
@@ -92,6 +95,7 @@ export function SettingsView() {
 
   const [nameInput, setNameInput] = useState(dataset.profile.displayName);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [rebalanceOpen, setRebalanceOpen] = useState(false);
 
   // Wallet & Bank management state
   const [walletModalOpen, setWalletModalOpen] = useState(false);
@@ -648,16 +652,27 @@ export function SettingsView() {
 
       {/* Financial Allocation Tier Settings (Tier 1 / Tier 2 / Tier 3) */}
       <section id="allocation-tiers" className="mw-card rounded-2xl p-5 space-y-4 text-xs">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-[var(--mw-primary)]" />
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--mw-text)]">
-              Alokasi Keuangan (Tier 1 / Tier 2 / Tier 3)
-            </h2>
-            <p className="text-[var(--mw-text-muted)]">
-              Pastikan setiap saldo dompet dan produk investasimu masuk ke Tier yang tepat untuk Pie Chart di Dashboard
-            </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-[var(--mw-primary)]" />
+            <div>
+              <h2 className="text-sm font-semibold text-[var(--mw-text)]">
+                Alokasi Keuangan (Tier 1 / Tier 2 / Tier 3)
+              </h2>
+              <p className="text-[var(--mw-text-muted)]">
+                Pastikan setiap saldo dompet dan produk investasimu masuk ke Tier yang tepat, lalu atur target rasio idealnya
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setRebalanceOpen(true)}
+            className="px-3 py-1.5 rounded-xl font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--mw-primary)' }}
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            <span>Target &amp; Kalkulator Rebalancing</span>
+          </button>
         </div>
 
         {/* Live 3-Tier Summary */}
@@ -679,7 +694,10 @@ export function SettingsView() {
                   {t.pct.toFixed(1).replace(/\.0$/, '').replace('.', ',')}%
                 </span>
               </div>
-              <div className="text-[11px] text-[var(--mw-text-dim)] truncate">{t.subtitle}</div>
+              <div className="flex items-center justify-between gap-1 text-[11px] text-[var(--mw-text-dim)]">
+                <span className="truncate">{t.subtitle}</span>
+                <span className="shrink-0 tab-num">Target {allocationTierTargets[t.tier]}%</span>
+              </div>
               <div className="font-bold tab-num text-sm text-[var(--mw-text)]">
                 {formatIDR(t.amount, dataset.profile.privacyMode)}
               </div>
@@ -1424,6 +1442,8 @@ export function SettingsView() {
           </form>
         </div>
       )}
+
+      <RebalanceCalculatorModal open={rebalanceOpen} onClose={() => setRebalanceOpen(false)} />
     </div>
   );
 }

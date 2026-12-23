@@ -12,6 +12,7 @@ import {
   filterTransactionsByRange,
   getPeriodRange,
   parseAllocationTierOverrides,
+  parseAllocationTierTargets,
 } from '@/lib/finance';
 import {
   callGeminiGenerateContent,
@@ -55,6 +56,7 @@ function buildFinancialContext(dataset: AppDataset, now: Date) {
   );
   const netWorth = calculateNetWorth(walletBalances);
   const { walletTiers, productTiers } = parseAllocationTierOverrides(dataset.aiMemory?.preferences);
+  const tierTargets = parseAllocationTierTargets(dataset.aiMemory?.preferences);
   const allocation = calculateFinancialAllocation(
     walletBalances,
     dataset.investmentProducts,
@@ -132,11 +134,13 @@ function buildFinancialContext(dataset: AppDataset, now: Date) {
     netWorth,
     allocationTiers: {
       totalAllocated: allocation.total,
+      targetRatiosPct: tierTargets,
       tiers: allocation.tiers.map((t) => ({
         tier: t.name,
         subtitle: t.subtitle,
         amount: t.amount,
         pct: t.pct,
+        targetPct: tierTargets[t.tier],
         holdings: t.items.map((item) => ({
           name: item.parentName ? `${item.parentName} - ${item.name}` : item.name,
           amount: item.amount,

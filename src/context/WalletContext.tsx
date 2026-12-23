@@ -21,6 +21,8 @@ import {
   generateInviteCode,
   getPeriodRange,
   parseAllocationTierOverrides,
+  parseAllocationTierTargets,
+  type AllocationTierTargets,
 } from '@/lib/finance';
 import { createInitialDataset, createSeedTemplates, todayISO } from '@/lib/seed';
 import {
@@ -106,8 +108,10 @@ interface WalletContextValue {
   netWorth: ReturnType<typeof calculateNetWorth>;
   walletTierOverrides: Record<string, AllocationTier>;
   productTierOverrides: Record<string, AllocationTier>;
+  allocationTierTargets: AllocationTierTargets;
   setWalletAllocationTier: (walletId: string, tier: AllocationTier) => void;
   setProductAllocationTier: (productId: string, tier: AllocationTier) => void;
+  setAllocationTierTargets: (targets: AllocationTierTargets) => void;
   recentWalletIds: string[];
   // Quick Input modal
   quickInputOpen: boolean;
@@ -1952,6 +1956,9 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (prev.aiMemory.preferences?.allocation_product_tiers) {
         keptPrefs.allocation_product_tiers = prev.aiMemory.preferences.allocation_product_tiers;
       }
+      if (prev.aiMemory.preferences?.allocation_tier_targets) {
+        keptPrefs.allocation_tier_targets = prev.aiMemory.preferences.allocation_tier_targets;
+      }
       if (authMode === 'supabase' && cloudUserId) {
         getSupabaseBrowserClient()
           ?.from('ai_memory')
@@ -2134,6 +2141,43 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     [dataset.aiMemory.preferences]
   );
 
+  const allocationTierTargets = useMemo(
+    () => parseAllocationTierTargets(dataset.aiMemory.preferences),
+    [dataset.aiMemory.preferences]
+  );
+
+  const setAllocationTierTargets = useCallback(
+    (targets: AllocationTierTargets) => {
+      const clean: AllocationTierTargets = {
+        tier1: Math.max(0, Math.round(targets.tier1 * 10) / 10),
+        tier2: Math.max(0, Math.round(targets.tier2 * 10) / 10),
+        tier3: Math.max(0, Math.round(targets.tier3 * 10) / 10),
+      };
+      commitDataset((prev) => {
+        const nextPrefs: Record<string, string> = {
+          ...prev.aiMemory.preferences,
+          allocation_tier_targets: JSON.stringify(clean),
+        };
+        const nextMem = { ...prev.aiMemory, preferences: nextPrefs };
+        if (authMode === 'supabase' && cloudUserId) {
+          getSupabaseBrowserClient()
+            ?.from('ai_memory')
+            .upsert({
+              owner_id: cloudUserId,
+              patterns: nextMem.patterns,
+              preferences: nextPrefs,
+              feedback_log: nextMem.feedbackLog,
+              updated_at: new Date().toISOString(),
+            })
+            .then(({ error }) => reportCloudWriteError('target rasio tier', error));
+        }
+        return { ...prev, aiMemory: nextMem };
+      });
+      showToast('Target rasio Tier 1 / 2 / 3 disimpan');
+    },
+    [authMode, cloudUserId, commitDataset, reportCloudWriteError, showToast]
+  );
+
   const setWalletAllocationTier = useCallback(
     (walletId: string, tier: AllocationTier) => {
       commitDataset((prev) => {
@@ -2221,8 +2265,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     netWorth,
     walletTierOverrides,
     productTierOverrides,
+    allocationTierTargets,
     setWalletAllocationTier,
     setProductAllocationTier,
+    setAllocationTierTargets,
     recentWalletIds,
     quickInputOpen,
     quickInputPreset,

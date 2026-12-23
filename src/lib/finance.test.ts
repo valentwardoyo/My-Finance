@@ -4,6 +4,7 @@ import { applyThreeMonthDummyData, clearDummyData } from '@/lib/dummyData';
 import {
   applyTargetBudgetToType,
   buildDailyExpenseHeatmap,
+  buildNetWorthHistory,
   buildPeriodOptions,
   calculateCategoryBudgets,
   calculateFinancialAllocation,
@@ -11,6 +12,7 @@ import {
   calculateMoMComparison,
   calculateNetWorth,
   calculatePeriodSummary,
+  calculateTierRebalancing,
   calculateWalletBalances,
   calculateWeeklyExpenseSummary,
   calculateZeroBasedAllocation,
@@ -902,6 +904,96 @@ describe('formatAxisIDR & calculateFinancialAllocation', () => {
     expect(overridden.tiers.find((t) => t.tier === 'tier2')?.amount).toBe(8_000_000);
     expect(overridden.tiers.find((t) => t.tier === 'tier2')?.pct).toBe(100);
     expect(overridden.tiers.find((t) => t.tier === 'tier3')?.amount).toBe(0);
+  });
+
+  it('computes buy-only deposit allocation and full rebalancing accurately', () => {
+    const wallets = createSeedWallets('2026-12-01').map((w) => {
+      if (w.id === 'w_jago') return { ...w, openingBalance: 6_000_000 };
+      if (w.id === 'w_bibit') return { ...w, openingBalance: 0 };
+      return w;
+    });
+    const products: InvestmentProduct[] = [
+      {
+        id: 'p_ob',
+        walletId: 'w_bibit',
+        goalId: null,
+        name: 'Obligasi',
+        assetClass: 'obligasi',
+        investedAmount: 3_000_000,
+        marketValue: 3_000_000,
+        color: '#10b981',
+        updatedAt: '2026-12-01',
+        sortOrder: 1,
+      },
+      {
+        id: 'p_sh',
+        walletId: 'w_bibit',
+        goalId: null,
+        name: 'Saham',
+        assetClass: 'saham',
+        investedAmount: 1_000_000,
+        marketValue: 1_000_000,
+        color: '#f59e0b',
+        updatedAt: '2026-12-01',
+        sortOrder: 2,
+      },
+    ];
+    const balances = calculateWalletBalances(wallets, [], [], products);
+    const alloc = calculateFinancialAllocation(balances, products);
+    // Current: Tier 1 = 6jt (60%), Tier 2 = 3jt (30%), Tier 3 = 1jt (10%), Total = 10jt
+    // Target: 30 / 40 / 30 with +5jt deposit (projected 15jt -> ideal 4.5jt / 6jt / 4.5jt)
+    // Tier 1 is overweight even at 15jt (shortfall 0), Tier 2 shortfall = 3jt, Tier 3 shortfall = 3.5jt
+    const rebal = calculateTierRebalancing(alloc, { tier1: 30, tier2: 40, tier3: 30 }, 5_000_000);
+    expect(rebal.projectedTotal).toBe(15_000_000);
+    const r1 = rebal.rows.find((r) => r.tier === 'tier1')!;
+    const r2 = rebal.rows.find((r) => r.tier === 'tier2')!;
+    const r3 = rebal.rows.find((r) => r.tier === 'tier3')!;
+    expect(r1.depositAllocation).toBe(0);
+    expect(r1.depositAllocation + r2.depositAllocation + r3.depositAllocation).toBe(5_000_000);
+    expect(r3.depositAllocation).toBeGreaterThan(r2.depositAllocation);
+    expect(r1.fullRebalanceDelta).toBe(-1_500_000);
+    expect(r2.fullRebalanceDelta).toBe(3_000_000);
+    expect(r3.fullRebalanceDelta).toBe(3_500_000);
+  });
+
+  it('reconstructs Net Worth history backwards with latest month matching live balance', () => {
+    const wallets = createSeedWallets('2026-10-01').map((w) => {
+      if (w.id === 'w_jago') return { ...w, openingBalance: 2_000_000 };
+      return w;
+    });
+    const txs: Transaction[] = [
+      {
+        id: 't1',
+        date: '2026-11-15',
+        type: 'income',
+        subcategoryId: 'sub_inc_gaji',
+        walletId: 'w_jago',
+        toWalletId: null,
+        amount: 3_000_000,
+        fee: 0,
+        goalId: null,
+        note: 'Gaji Nov',
+        createdAt: '2026-11-15T09:00:00Z',
+      },
+      {
+        id: 't2',
+        date: '2026-12-10',
+        type: 'expense',
+        subcategoryId: 'sub_exp_makan',
+        walletId: 'w_jago',
+        toWalletId: null,
+        amount: 1_000_000,
+        fee: 0,
+        goalId: null,
+        note: 'Makan Des',
+        createdAt: '2026-12-10T09:00:00Z',
+      },
+    ];
+    const hist = buildNetWorthHistory(wallets, txs, [], [], 3, new Date('2026-12-23T00:00:00'));
+    expect(hist).toHaveLength(3);
+    expect(hist[0].netWorth).toBe(2_000_000); // Oct end
+    expect(hist[1].netWorth).toBe(5_000_000); // Nov end (+3jt)
+    expect(hist[2].netWorth).toBe(4_000_000); // Dec live (-1jt)
   });
 });
 

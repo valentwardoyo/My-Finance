@@ -536,6 +536,382 @@ export function calculateFinancialAllocation(
   return { total, tiers };
 }
 
+export interface AllocationTierTargets {
+  tier1: number;
+  tier2: number;
+  tier3: number;
+}
+
+export const DEFAULT_ALLOCATION_TIER_TARGETS: AllocationTierTargets = {
+  tier1: 30,
+  tier2: 40,
+  tier3: 30,
+};
+
+export function parseAllocationTierTargets(
+  preferences?: Record<string, string>
+): AllocationTierTargets {
+  const raw = preferences?.allocation_tier_targets;
+  if (!raw) return { ...DEFAULT_ALLOCATION_TIER_TARGETS };
+  try {
+    const parsed = JSON.parse(raw) as Partial<AllocationTierTargets>;
+    const t1 = Number(parsed?.tier1);
+    const t2 = Number(parsed?.tier2);
+    const t3 = Number(parsed?.tier3);
+    if (
+      Number.isFinite(t1) &&
+      Number.isFinite(t2) &&
+      Number.isFinite(t3) &&
+      t1 >= 0 &&
+      t2 >= 0 &&
+      t3 >= 0 &&
+      Math.round(t1 + t2 + t3) === 100
+    ) {
+      return {
+        tier1: Math.round(t1 * 10) / 10,
+        tier2: Math.round(t2 * 10) / 10,
+        tier3: Math.round(t3 * 10) / 10,
+      };
+    }
+  } catch {
+    // Ignore malformed preference
+  }
+  return { ...DEFAULT_ALLOCATION_TIER_TARGETS };
+}
+
+export interface TierRebalanceRow {
+  tier: ActiveAllocationTier;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  color: string;
+  currentAmount: number;
+  currentPct: number;
+  targetPct: number;
+  targetAmountNow: number;
+  driftPct: number;
+  driftAmountNow: number;
+  idealAmountAfter: number;
+  fullRebalanceDelta: number;
+  depositAllocation: number;
+  afterDepositAmount: number;
+  afterDepositPct: number;
+}
+
+export interface TierRebalanceResult {
+  currentTotal: number;
+  newDeposit: number;
+  projectedTotal: number;
+  targetSum: number;
+  isValidTargetSum: boolean;
+  rows: TierRebalanceRow[];
+}
+
+/**
+ * Computes both:
+ * 1) Smart buy-only deposit allocation (distributes `newDeposit` proportionally to underweight shortfalls without selling existing assets)
+ * 2) Full rebalancing deltas (exact Rp to add/move across tiers to hit target % precisely)
+ */
+export function calculateTierRebalancing(
+  allocation: FinancialAllocationSummary,
+  targets: AllocationTierTargets,
+  newDepositRaw = 0
+): TierRebalanceResult {
+  const newDeposit = Math.max(0, Math.round(newDepositRaw || 0));
+  const currentTotal = allocation.total;
+  const projectedTotal = currentTotal + newDeposit;
+  const targetSum = Math.round((targets.tier1 + targets.tier2 + targets.tier3) * 10) / 10;
+  const isValidTargetSum = Math.abs(targetSum - 100) < 0.05;
+  const normDenom = targetSum > 0 ? targetSum : 100;
+
+  const normalizedTargets: Record<ActiveAllocationTier, number> = {
+    tier1: (Math.max(0, targets.tier1) / normDenom) * 100,
+    tier2: (Math.max(0, targets.tier2) / normDenom) * 100,
+    tier3: (Math.max(0, targets.tier3) / normDenom) * 100,
+  };
+
+  // Compute buy-only deposit shortfalls against projected total
+  const shortfalls: Record<ActiveAllocationTier, number> = {
+    tier1: 0,
+    tier2: 0,
+    tier3: 0,
+  };
+  for (const t of allocation.tiers) {
+    const idealAfter = projectedTotal * (normalizedTargets[t.tier] / 100);
+    shortfalls[t.tier] = Math.max(0, idealAfter - t.amount);
+  }
+  const totalShortfall = shortfalls.tier1 + shortfalls.tier2 + shortfalls.tier3;
+
+  const depositMap: Record<ActiveAllocationTier, number> = {
+    tier1: 0,
+    tier2: 0,
+    tier3: 0,
+  };
+
+  if (newDeposit > 0) {
+    if (totalShortfall > 0) {
+      let assigned = 0;
+      let largestTier: ActiveAllocationTier = 'tier1';
+      let largestShortfall = -1;
+      for (const tierId of ALLOCATION_TIER_ORDER) {
+        const share = Math.round(newDeposit * (shortfalls[tierId] / totalShortfall));
+        depositMap[tierId] = share;
+        assigned += share;
+        if (shortfalls[tierId] > largestShortfall) {
+          largestShortfall = shortfalls[tierId];
+          largestTier = tierId;
+        }
+      }
+      const diff = newDeposit - assigned;
+      if (diff !== 0) {
+        depositMap[largestTier] = Math.max(0, depositMap[largestTier] + diff);
+      }
+    } else {
+      // Fallback: distribute strictly by target percentages
+      let assigned = 0;
+      let largestTier: ActiveAllocationTier = 'tier1';
+      let largestPct = -1;
+      for (const tierId of ALLOCATION_TIER_ORDER) {
+        const share = Math.round(newDeposit * (normalizedTargets[tierId] / 100));
+        depositMap[tierId] = share;
+        assigned += share;
+        if (normalizedTargets[tierId] > largestPct) {
+          largestPct = normalizedTargets[tierId];
+          largestTier = tierId;
+        }
+      }
+      const diff = newDeposit - assigned;
+      if (diff !== 0) {
+        depositMap[largestTier] = Math.max(0, depositMap[largestTier] + diff);
+      }
+    }
+  }
+
+  const rows: TierRebalanceRow[] = allocation.tiers.map((t) => {
+    const targetPct = Math.round(normalizedTargets[t.tier] * 10) / 10;
+    const targetAmountNow = Math.round(currentTotal * (normalizedTargets[t.tier] / 100));
+    const idealAmountAfter = Math.round(projectedTotal * (normalizedTargets[t.tier] / 100));
+    const driftPct = Math.round((t.pct - targetPct) * 10) / 10;
+    const driftAmountNow = t.amount - targetAmountNow;
+    const fullRebalanceDelta = idealAmountAfter - t.amount;
+    const depositAllocation = depositMap[t.tier];
+    const afterDepositAmount = t.amount + depositAllocation;
+    const afterDepositPct =
+      projectedTotal > 0 ? Math.round((afterDepositAmount / projectedTotal) * 1000) / 10 : 0;
+
+    return {
+      tier: t.tier,
+      name: t.name,
+      shortName: t.shortName,
+      subtitle: t.subtitle,
+      color: t.color,
+      currentAmount: t.amount,
+      currentPct: t.pct,
+      targetPct,
+      targetAmountNow,
+      driftPct,
+      driftAmountNow,
+      idealAmountAfter,
+      fullRebalanceDelta,
+      depositAllocation,
+      afterDepositAmount,
+      afterDepositPct,
+    };
+  });
+
+  return {
+    currentTotal,
+    newDeposit,
+    projectedTotal,
+    targetSum,
+    isValidTargetSum,
+    rows,
+  };
+}
+
+export interface NetWorthHistoryPoint {
+  key: string; // YYYY-MM
+  label: string; // e.g. "Des" or "Des 26"
+  fullLabel: string; // e.g. "Desember 2026"
+  netWorth: number;
+  liquid: number;
+  investment: number;
+  liabilities: number;
+  tier1: number;
+  tier2: number;
+  tier3: number;
+}
+
+/**
+ * Reconstructs historical month-end Net Worth (and Liquid / Investment / Tier 1–3 breakdown)
+ * backwards from exact live balances so the latest month matches Dashboard Net Worth 100%.
+ */
+export function buildNetWorthHistory(
+  wallets: Wallet[],
+  transactions: Transaction[],
+  valuations: WalletValuation[] = [],
+  investmentProducts: InvestmentProduct[] = [],
+  months = 6,
+  referenceDate = new Date(),
+  walletTierOverrides?: Record<string, AllocationTier>,
+  productTierOverrides?: Record<string, AllocationTier>
+): NetWorthHistoryPoint[] {
+  const count = Math.max(2, Math.min(24, months));
+  const liveBalances = calculateWalletBalances(
+    wallets,
+    transactions,
+    valuations,
+    investmentProducts
+  );
+  const liveNW = calculateNetWorth(liveBalances);
+  const liveAlloc = calculateFinancialAllocation(
+    liveBalances,
+    investmentProducts,
+    walletTierOverrides,
+    productTierOverrides
+  );
+
+  // Precompute active products per investment wallet
+  const productsByWallet = new Map<string, InvestmentProduct[]>();
+  for (const p of investmentProducts) {
+    const list = productsByWallet.get(p.walletId) ?? [];
+    list.push(p);
+    productsByWallet.set(p.walletId, list);
+  }
+
+  // Helper: net transaction flow for a wallet strictly inside (afterIso, beforeOrEqIso]
+  const netFlowBetween = (walletId: string, afterIso: string, upToIso?: string): number => {
+    let net = 0;
+    for (const tx of transactions) {
+      if (tx.date <= afterIso) continue;
+      if (upToIso && tx.date > upToIso) continue;
+      switch (tx.type) {
+        case 'income':
+          if (tx.walletId === walletId) net += tx.amount;
+          break;
+        case 'expense':
+          if (tx.walletId === walletId) net -= tx.amount;
+          break;
+        case 'adjustment':
+          if (tx.walletId === walletId) net += tx.amount;
+          break;
+        case 'transfer':
+        case 'saving':
+        case 'saving_withdrawal':
+          if (tx.walletId === walletId) net -= tx.amount + (tx.fee || 0);
+          if (tx.toWalletId === walletId) net += tx.amount;
+          break;
+      }
+    }
+    return net;
+  };
+
+  const result: NetWorthHistoryPoint[] = [];
+
+  for (let i = count - 1; i >= 0; i--) {
+    const monthStart = new Date(referenceDate.getFullYear(), referenceDate.getMonth() - i, 1);
+    const yr = monthStart.getFullYear();
+    const mo = monthStart.getMonth();
+    const key = `${yr}-${String(mo + 1).padStart(2, '0')}`;
+    const shortLabel =
+      count > 6
+        ? `${MONTHS_SHORT[mo]} '${String(yr).slice(-2)}`
+        : MONTHS_SHORT[mo];
+    const fullLabel = formatMonthYearID(yr, mo);
+
+    if (i === 0) {
+      result.push({
+        key,
+        label: shortLabel,
+        fullLabel,
+        netWorth: liveNW.netWorth,
+        liquid: liveNW.liquid,
+        investment: liveNW.investment,
+        liabilities: liveNW.totalLiabilities,
+        tier1: liveAlloc.tiers.find((t) => t.tier === 'tier1')?.amount ?? 0,
+        tier2: liveAlloc.tiers.find((t) => t.tier === 'tier2')?.amount ?? 0,
+        tier3: liveAlloc.tiers.find((t) => t.tier === 'tier3')?.amount ?? 0,
+      });
+      continue;
+    }
+
+    const monthEndIso = toISODate(new Date(yr, mo + 1, 0));
+    let liquid = 0;
+    let investment = 0;
+    let totalAssets = 0;
+    let totalLiabilities = 0;
+    let tier1 = 0;
+    let tier2 = 0;
+    let tier3 = 0;
+
+    const addTier = (tier: AllocationTier, amount: number) => {
+      if (amount <= 0) return;
+      if (tier === 'tier1') tier1 += amount;
+      else if (tier === 'tier2') tier2 += amount;
+      else if (tier === 'tier3') tier3 += amount;
+    };
+
+    for (const entry of liveBalances) {
+      const w = entry.wallet;
+      if (!w.includeInTotal || w.archived || w.hidden) continue;
+
+      let histBalance: number;
+      if (w.group === 'investment') {
+        const valsBefore = valuations
+          .filter((v) => v.walletId === w.id && v.date <= monthEndIso)
+          .sort((a, b) => b.date.localeCompare(a.date));
+        if (valsBefore.length > 0) {
+          const snap = valsBefore[0];
+          histBalance = Math.max(0, snap.marketValue + netFlowBetween(w.id, snap.date, monthEndIso));
+        } else {
+          histBalance = Math.max(0, entry.balance - netFlowBetween(w.id, monthEndIso));
+        }
+      } else {
+        histBalance = entry.balance - netFlowBetween(w.id, monthEndIso);
+      }
+
+      if (w.kind === 'liability') {
+        totalLiabilities += Math.abs(Math.min(0, histBalance));
+        continue;
+      }
+
+      totalAssets += histBalance;
+      if (w.group === 'investment') {
+        investment += histBalance;
+        const prods = productsByWallet.get(w.id) ?? [];
+        const activeProds = prods.filter((p) => p.marketValue > 0);
+        const totalProdMarket = activeProds.reduce((s, p) => s + p.marketValue, 0);
+        if (activeProds.length > 0 && totalProdMarket > 0) {
+          for (const p of activeProds) {
+            const share = Math.round(histBalance * (p.marketValue / totalProdMarket));
+            addTier(getEffectiveProductTier(p, productTierOverrides), share);
+          }
+        } else {
+          addTier(getEffectiveWalletTier(w, walletTierOverrides), histBalance);
+        }
+      } else {
+        liquid += histBalance;
+        addTier(getEffectiveWalletTier(w, walletTierOverrides), histBalance);
+      }
+    }
+
+    result.push({
+      key,
+      label: shortLabel,
+      fullLabel,
+      netWorth: totalAssets - totalLiabilities,
+      liquid,
+      investment,
+      liabilities: totalLiabilities,
+      tier1,
+      tier2,
+      tier3,
+    });
+  }
+
+  return result;
+}
+
 // ==================== PERIOD FILTERING & SUMMARY ====================
 
 export interface PeriodOption {

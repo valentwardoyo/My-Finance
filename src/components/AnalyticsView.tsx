@@ -1,8 +1,10 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Calendar, Flame, TrendingDown, TrendingUp } from 'lucide-react';
+import { Calendar, Flame, Landmark, TrendingDown, TrendingUp } from 'lucide-react';
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
   Legend,
   Line,
@@ -16,17 +18,68 @@ import { useWallet } from '@/context/WalletContext';
 import {
   buildDailyExpenseHeatmap,
   buildMonthlyTrend,
+  buildNetWorthHistory,
   calculateMoMComparison,
   calculateYoYComparison,
+  formatAxisIDR,
   formatDateID,
   formatIDR,
-  formatIDRCompact,
 } from '@/lib/finance';
 
 export function AnalyticsView() {
-  const { dataset, nowDate, loadThreeMonthDummyData } = useWallet();
+  const {
+    dataset,
+    nowDate,
+    walletTierOverrides,
+    productTierOverrides,
+    loadThreeMonthDummyData,
+  } = useWallet();
   const privacy = dataset.profile.privacyMode;
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const [nwMonths, setNwMonths] = useState<6 | 12>(6);
+  const [nwMode, setNwMode] = useState<'total' | 'tier'>('total');
+
+  const nwHistory = useMemo(
+    () =>
+      buildNetWorthHistory(
+        dataset.wallets,
+        dataset.transactions,
+        dataset.valuations,
+        dataset.investmentProducts,
+        nwMonths,
+        nowDate,
+        walletTierOverrides,
+        productTierOverrides
+      ),
+    [
+      dataset.investmentProducts,
+      dataset.transactions,
+      dataset.valuations,
+      dataset.wallets,
+      nowDate,
+      nwMonths,
+      productTierOverrides,
+      walletTierOverrides,
+    ]
+  );
+
+  const nwStats = useMemo(() => {
+    if (nwHistory.length === 0) return null;
+    const first = nwHistory[0];
+    const latest = nwHistory[nwHistory.length - 1];
+    const prev = nwHistory.length >= 2 ? nwHistory[nwHistory.length - 2] : first;
+    const periodDiff = latest.netWorth - first.netWorth;
+    const periodPct =
+      first.netWorth !== 0
+        ? Math.round((periodDiff / Math.abs(first.netWorth)) * 1000) / 10
+        : null;
+    const monthDiff = latest.netWorth - prev.netWorth;
+    const monthPct =
+      prev.netWorth !== 0
+        ? Math.round((monthDiff / Math.abs(prev.netWorth)) * 1000) / 10
+        : null;
+    return { first, latest, prev, periodDiff, periodPct, monthDiff, monthPct };
+  }, [nwHistory]);
 
   const mom = useMemo(
     () =>
@@ -187,6 +240,257 @@ export function AnalyticsView() {
         </div>
       </section>
 
+      {/* Net Worth Historical Timeline (6 / 12 Months) */}
+      <section className="mw-card rounded-3xl p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Landmark className="w-4 h-4 text-[var(--mw-primary)]" />
+              <h2 className="text-sm font-bold text-[var(--mw-text)]">
+                Pertumbuhan Net Worth Historis ({nwMonths} Bulan)
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--mw-text-dim)] mt-0.5">
+              Kurva perkembangan kekayaan bersih bulanan (Liquid, Investasi, dan Tier 1 / 2 / 3)
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <div className="inline-flex p-0.5 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+              <button
+                type="button"
+                onClick={() => setNwMode('total')}
+                className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition"
+                style={{
+                  background: nwMode === 'total' ? 'var(--mw-primary-soft)' : 'transparent',
+                  color: nwMode === 'total' ? 'var(--mw-primary)' : 'var(--mw-text-muted)',
+                }}
+              >
+                Net Worth
+              </button>
+              <button
+                type="button"
+                onClick={() => setNwMode('tier')}
+                className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition"
+                style={{
+                  background: nwMode === 'tier' ? 'var(--mw-primary-soft)' : 'transparent',
+                  color: nwMode === 'tier' ? 'var(--mw-primary)' : 'var(--mw-text-muted)',
+                }}
+              >
+                Tier 1 / 2 / 3
+              </button>
+            </div>
+
+            <div className="inline-flex p-0.5 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+              {([6, 12] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setNwMonths(m)}
+                  className="px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition"
+                  style={{
+                    background: nwMonths === m ? 'var(--mw-primary-soft)' : 'transparent',
+                    color: nwMonths === m ? 'var(--mw-primary)' : 'var(--mw-text-muted)',
+                  }}
+                >
+                  {m}B
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {nwStats && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div className="p-3 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+              <div className="text-[11px] text-[var(--mw-text-dim)]">Net Worth Saat Ini</div>
+              <div className="text-base font-extrabold tab-num text-[var(--mw-text)] mt-0.5">
+                {formatIDR(nwStats.latest.netWorth, privacy)}
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+              <div className="text-[11px] text-[var(--mw-text-dim)]">
+                Perubahan vs {nwStats.prev.fullLabel}
+              </div>
+              <div
+                className="text-base font-extrabold tab-num mt-0.5 flex items-baseline gap-1.5"
+                style={{
+                  color: nwStats.monthDiff >= 0 ? 'var(--mw-income)' : 'var(--mw-expense)',
+                }}
+              >
+                <span>
+                  {nwStats.monthDiff >= 0 ? '+' : ''}
+                  {formatIDR(nwStats.monthDiff, privacy)}
+                </span>
+                {nwStats.monthPct !== null && (
+                  <span className="text-[11px] font-bold">
+                    ({nwStats.monthPct >= 0 ? '+' : ''}
+                    {nwStats.monthPct}%)
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="p-3 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)]">
+              <div className="text-[11px] text-[var(--mw-text-dim)]">
+                Pertumbuhan {nwMonths} Bulan ({nwStats.first.label} → {nwStats.latest.label})
+              </div>
+              <div
+                className="text-base font-extrabold tab-num mt-0.5 flex items-baseline gap-1.5"
+                style={{
+                  color: nwStats.periodDiff >= 0 ? 'var(--mw-income)' : 'var(--mw-expense)',
+                }}
+              >
+                <span>
+                  {nwStats.periodDiff >= 0 ? '+' : ''}
+                  {formatIDR(nwStats.periodDiff, privacy)}
+                </span>
+                {nwStats.periodPct !== null && (
+                  <span className="text-[11px] font-bold">
+                    ({nwStats.periodPct >= 0 ? '+' : ''}
+                    {nwStats.periodPct}%)
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="h-64 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={nwHistory} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
+              <defs>
+                <linearGradient id="mwNwGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.28} />
+                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0.02} />
+                </linearGradient>
+                <linearGradient id="mwT1Grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#2563eb" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#2563eb" stopOpacity={0.06} />
+                </linearGradient>
+                <linearGradient id="mwT2Grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#10b981" stopOpacity={0.06} />
+                </linearGradient>
+                <linearGradient id="mwT3Grad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.06} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="var(--mw-border)" vertical={false} />
+              <XAxis
+                dataKey="label"
+                tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                width={48}
+                tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={(v) => (privacy ? '•••' : formatAxisIDR(Number(v ?? 0)))}
+              />
+              <Tooltip
+                contentStyle={{
+                  background: 'var(--mw-surface)',
+                  border: '1px solid var(--mw-border)',
+                  borderRadius: '12px',
+                  fontSize: '12px',
+                  color: 'var(--mw-text)',
+                }}
+                labelFormatter={(_label, payload) => {
+                  const full = (payload?.[0]?.payload as { fullLabel?: string } | undefined)
+                    ?.fullLabel;
+                  return full ?? String(_label ?? '');
+                }}
+                formatter={(value, name) => {
+                  const labelMap: Record<string, string> = {
+                    netWorth: 'Total Net Worth',
+                    liquid: 'Liquid',
+                    investment: 'Investasi',
+                    tier1: 'Tier 1 (Liquid)',
+                    tier2: 'Tier 2 (Obligasi/PU/SBN)',
+                    tier3: 'Tier 3 (Saham)',
+                  };
+                  return [formatIDR(Number(value ?? 0), privacy), labelMap[String(name)] ?? String(name)];
+                }}
+              />
+              <Legend
+                wrapperStyle={{ fontSize: '11px' }}
+                formatter={(v) => {
+                  const map: Record<string, string> = {
+                    netWorth: 'Total Net Worth',
+                    liquid: 'Liquid',
+                    investment: 'Investasi',
+                    tier1: 'Tier 1 (Liquid)',
+                    tier2: 'Tier 2 (Obligasi/PU)',
+                    tier3: 'Tier 3 (Saham)',
+                  };
+                  return map[v] ?? v;
+                }}
+              />
+              {nwMode === 'total' ? (
+                <>
+                  <Area
+                    type="monotone"
+                    dataKey="netWorth"
+                    stroke="#2563eb"
+                    strokeWidth={2.5}
+                    fill="url(#mwNwGrad)"
+                    dot={{ r: 3.5 }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="liquid"
+                    stroke="#38bdf8"
+                    strokeWidth={1.75}
+                    fill="none"
+                    strokeDasharray="4 4"
+                    dot={false}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="investment"
+                    stroke="#10b981"
+                    strokeWidth={1.75}
+                    fill="none"
+                    strokeDasharray="4 4"
+                    dot={false}
+                  />
+                </>
+              ) : (
+                <>
+                  <Area
+                    type="monotone"
+                    dataKey="tier1"
+                    stackId="tiers"
+                    stroke="#2563eb"
+                    strokeWidth={2}
+                    fill="url(#mwT1Grad)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="tier2"
+                    stackId="tiers"
+                    stroke="#10b981"
+                    strokeWidth={2}
+                    fill="url(#mwT2Grad)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="tier3"
+                    stackId="tiers"
+                    stroke="#f59e0b"
+                    strokeWidth={2}
+                    fill="url(#mwT3Grad)"
+                  />
+                </>
+              )}
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+      </section>
+
       {/* Multi-Month Trend Line Chart + YoY Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-8 mw-card rounded-3xl p-5 space-y-3">
@@ -200,7 +504,7 @@ export function AnalyticsView() {
           </div>
           <div className="h-60 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={trend} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+              <LineChart data={trend} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--mw-border)" vertical={false} />
                 <XAxis
                   dataKey="label"
@@ -209,10 +513,11 @@ export function AnalyticsView() {
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fill: 'var(--mw-text-dim)', fontSize: 10 }}
+                  width={48}
+                  tick={{ fill: 'var(--mw-text-dim)', fontSize: 11 }}
                   axisLine={false}
                   tickLine={false}
-                  tickFormatter={(v) => formatIDRCompact(Number(v), privacy)}
+                  tickFormatter={(v) => (privacy ? '•••' : formatAxisIDR(Number(v ?? 0)))}
                 />
                 <Tooltip
                   contentStyle={{
