@@ -7,6 +7,11 @@ export interface GeminiPart {
   };
 }
 
+export interface GeminiContent {
+  role: 'user' | 'model';
+  parts: GeminiPart[];
+}
+
 export interface GeminiCallSuccess {
   ok: true;
   text: string;
@@ -24,28 +29,39 @@ export interface GeminiCallFailure {
 export type GeminiCallResult = GeminiCallSuccess | GeminiCallFailure;
 
 /**
- * Active free-tier multimodal Gemini models as of late 2026.
- * New Google AI Studio projects cannot access legacy 2.0 / 2.5-flash models (HTTP 404),
- * so current 3.x / 4-hydrogen models are tried first, with legacy 2.5 kept as fallback.
+ * Active multimodal Gemini models (prioritizing fast, low-cost extraction for receipts).
  */
 export const PRIMARY_GEMINI_MODELS = [
+  'gemini-helium',
   'gemini-3.5-flash-lite',
   'gemini-3.8-flash',
   'gemini-3.6-flash',
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
-  'gemini-2.5-flash-lite',
-  'gemini-2.5-flash',
+] as const;
+
+/**
+ * Conversational & reasoning-first Gemini models for interactive financial discussions.
+ */
+export const CONVERSATIONAL_GEMINI_MODELS = [
+  'gemini-helium',
+  'gemini-4-hydrogen',
+  'gemini-3.8-flash',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
 ] as const;
 
 const EXCLUDED_MODEL_PATTERN =
-  /tts|image|live|transcribe|embedding|aqa|imagen|veo|lyria|robotics|computer-use|vision-001|audio/i;
+  /tts|image|live|transcribe|embedding|aqa|imagen|veo|lyria|robotics|computer-use|vision-001|audio|decision|omni|genie/i;
 
 function scoreDiscoveredModel(id: string): number {
   let score = 0;
-  if (/flash-lite/i.test(id)) score += 40;
-  else if (/flash/i.test(id)) score += 35;
-  else if (/hydrogen/i.test(id)) score += 32;
+  if (/helium/i.test(id)) score += 50;
+  else if (/hydrogen/i.test(id)) score += 45;
+  else if (/flash-lite/i.test(id)) score += 35;
+  else if (/flash/i.test(id)) score += 42;
+  else if (/neon/i.test(id)) score += 38;
   else if (/gemma/i.test(id)) score += 10;
   if (/gemini-4/i.test(id)) score += 20;
   else if (/gemini-3\.8/i.test(id)) score += 18;
@@ -107,16 +123,64 @@ function extractResponseText(payload: {
     .trim();
 }
 
+function normalizeContents(contents: GeminiContent[]): GeminiContent[] {
+  const cleaned: GeminiContent[] = [];
+  for (const turn of contents) {
+    if (!turn.parts || turn.parts.length === 0) continue;
+    const prev = cleaned[cleaned.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.parts = [...prev.parts, ...turn.parts];
+    } else {
+      cleaned.push({ role: turn.role, parts: [...turn.parts] });
+    }
+  }
+  while (cleaned.length > 0 && cleaned[0].role !== 'user') {
+    cleaned.shift();
+  }
+  return cleaned;
+}
+
 export async function callGeminiGenerateContent(options: {
   apiKey: string;
-  parts: GeminiPart[];
+  parts?: GeminiPart[];
+  contents?: GeminiContent[];
+  systemInstruction?: string;
+  models?: readonly string[];
   jsonMode?: boolean;
   maxOutputTokens?: number;
+  timeoutMs?: number;
 }): Promise<GeminiCallResult> {
-  const { apiKey, parts, jsonMode = false, maxOutputTokens = 4096 } = options;
+  const {
+    apiKey,
+    parts,
+    contents,
+    systemInstruction,
+    models = PRIMARY_GEMINI_MODELS,
+    jsonMode = false,
+    maxOutputTokens = 4096,
+    timeoutMs = 20_000,
+  } = options;
+
+  const resolvedContents = normalizeContents(
+    contents && contents.length > 0
+      ? contents
+      : parts && parts.length > 0
+        ? [{ role: 'user', parts }]
+        : []
+  );
+
+  if (resolvedContents.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      rateLimited: false,
+      authError: false,
+      errorSummary: 'Konten permintaan kosong',
+    };
+  }
 
   // Avoid deprecated sampling parameters (temperature, topP, topK, candidateCount)
-  // so requests stay 100% compatible with Gemini 3.5+, 3.8, 4 Hydrogen, and 2.5.
+  // so requests stay 100% compatible with Gemini Helium, 4 Hydrogen, 3.8, 3.6, and 3.5.
   const generationConfig: Record<string, unknown> = {
     maxOutputTokens,
   };
@@ -124,10 +188,17 @@ export async function callGeminiGenerateContent(options: {
     generationConfig.responseMimeType = 'application/json';
   }
 
-  const bodyJson = JSON.stringify({
-    contents: [{ role: 'user', parts }],
+  const requestBody: Record<string, unknown> = {
+    contents: resolvedContents,
     generationConfig,
-  });
+  };
+  if (systemInstruction?.trim()) {
+    requestBody.systemInstruction = {
+      parts: [{ text: systemInstruction.trim() }],
+    };
+  }
+
+  const bodyJson = JSON.stringify(requestBody);
 
   const tried = new Set<string>();
   const errors: string[] = [];
@@ -140,11 +211,14 @@ export async function callGeminiGenerateContent(options: {
       tried.add(model);
 
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: bodyJson,
+          signal: controller.signal,
         });
 
         if (res.status === 401 || res.status === 403) {
@@ -184,12 +258,14 @@ export async function callGeminiGenerateContent(options: {
         errors.push(
           `${model}: ${err instanceof Error ? err.message.slice(0, 60) : 'network error'}`
         );
+      } finally {
+        clearTimeout(timer);
       }
     }
     return null;
   };
 
-  const primaryHit = await tryModels(PRIMARY_GEMINI_MODELS);
+  const primaryHit = await tryModels(models);
   if (primaryHit) return primaryHit;
 
   if (!authError) {
