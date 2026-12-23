@@ -148,6 +148,7 @@ export async function callGeminiGenerateContent(options: {
   models?: readonly string[];
   jsonMode?: boolean;
   maxOutputTokens?: number;
+  thinkingLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
   timeoutMs?: number;
 }): Promise<GeminiCallResult> {
   const {
@@ -158,6 +159,7 @@ export async function callGeminiGenerateContent(options: {
     models = PRIMARY_GEMINI_MODELS,
     jsonMode = false,
     maxOutputTokens = 4096,
+    thinkingLevel,
     timeoutMs = 20_000,
   } = options;
 
@@ -181,24 +183,32 @@ export async function callGeminiGenerateContent(options: {
 
   // Avoid deprecated sampling parameters (temperature, topP, topK, candidateCount)
   // so requests stay 100% compatible with Gemini Helium, 4 Hydrogen, 3.8, 3.6, and 3.5.
-  const generationConfig: Record<string, unknown> = {
+  const baseGenerationConfig: Record<string, unknown> = {
     maxOutputTokens,
   };
   if (jsonMode) {
-    generationConfig.responseMimeType = 'application/json';
+    baseGenerationConfig.responseMimeType = 'application/json';
   }
 
-  const requestBody: Record<string, unknown> = {
-    contents: resolvedContents,
-    generationConfig,
-  };
-  if (systemInstruction?.trim()) {
-    requestBody.systemInstruction = {
-      parts: [{ text: systemInstruction.trim() }],
+  const buildBody = (withThinking: boolean) => {
+    const generationConfig: Record<string, unknown> = { ...baseGenerationConfig };
+    if (withThinking && thinkingLevel) {
+      generationConfig.thinkingConfig = { thinkingLevel };
+    }
+    const requestBody: Record<string, unknown> = {
+      contents: resolvedContents,
+      generationConfig,
     };
-  }
+    if (systemInstruction?.trim()) {
+      requestBody.systemInstruction = {
+        parts: [{ text: systemInstruction.trim() }],
+      };
+    }
+    return JSON.stringify(requestBody);
+  };
 
-  const bodyJson = JSON.stringify(requestBody);
+  const bodyWithThinking = buildBody(Boolean(thinkingLevel));
+  const bodyPlain = thinkingLevel ? buildBody(false) : bodyWithThinking;
 
   const tried = new Set<string>();
   const errors: string[] = [];
@@ -214,12 +224,22 @@ export async function callGeminiGenerateContent(options: {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const res = await fetch(endpoint, {
+        let res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: bodyJson,
+          body: bodyWithThinking,
           signal: controller.signal,
         });
+
+        // If a model does not accept thinkingConfig, retry once without it
+        if (res.status === 400 && thinkingLevel) {
+          res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: bodyPlain,
+            signal: controller.signal,
+          });
+        }
 
         if (res.status === 401 || res.status === 403) {
           authError = true;

@@ -21,6 +21,8 @@ import {
 } from '@/lib/gemini';
 import type { AppDataset } from '@/types/finance';
 
+export const maxDuration = 60;
+
 interface ChatHistoryItem {
   role: 'user' | 'assistant';
   content: string;
@@ -77,7 +79,7 @@ function buildFinancialContext(dataset: AppDataset, now: Date) {
   const recentTransactions = [...dataset.transactions]
     .filter((t) => t.date >= cutoffIso)
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 120)
+    .slice(0, 60)
     .map((t) => {
       const sub = t.subcategoryId ? subById.get(t.subcategoryId) : undefined;
       const cat = sub ? catById.get(sub.categoryId) : undefined;
@@ -296,6 +298,7 @@ ${JSON.stringify(contextPayload)}`;
       systemInstruction,
       contents,
       models: CONVERSATIONAL_GEMINI_MODELS,
+      thinkingLevel: 'LOW',
       maxOutputTokens: 2048,
       timeoutMs: 25_000,
     });
