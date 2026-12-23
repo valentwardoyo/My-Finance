@@ -103,11 +103,6 @@ export function DashboardView() {
     [walletBalances, dataset.investmentProducts, walletTierOverrides, productTierOverrides]
   );
 
-  const allocationChartData = useMemo(
-    () => allocation.tiers.filter((t) => t.amount > 0),
-    [allocation.tiers]
-  );
-
   const aiReport = useMemo(() => generateFinancialInsights(dataset, nowDate), [dataset, nowDate]);
 
   const monthlyTrend = useMemo(
@@ -387,133 +382,67 @@ export function DashboardView() {
         </div>
       </div>
 
-      {/* Financial Allocation Pie Chart (Tier 1 / Tier 2 / Tier 3) */}
-      <section className="mw-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--mw-text)]">Alokasi Keuangan</h2>
-            <p className="text-xs text-[var(--mw-text-muted)]">
-              Proporsi aset pada Tier 1 (Liquid), Tier 2 (Obligasi/PU/SBN), dan Tier 3 (Saham)
-            </p>
-          </div>
+      {/* Compact Financial Allocation (Tier 1 / Tier 2 / Tier 3) */}
+      <section className="mw-card rounded-2xl p-3.5 sm:p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-[var(--mw-text)]">Alokasi Keuangan</h2>
           <Link
             href="/settings#allocation-tiers"
-            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1.5 transition"
+            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--mw-surface-2)] hover:bg-[var(--mw-surface-3)] border border-[var(--mw-border)] text-[var(--mw-text)] inline-flex items-center gap-1 transition"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--mw-primary)]" />
+            <SlidersHorizontal className="w-3 h-3 text-[var(--mw-primary)]" />
             <span>Atur Tier</span>
           </Link>
         </div>
 
         {allocation.total <= 0 ? (
-          <div className="py-8 text-center space-y-2 text-xs text-[var(--mw-text-muted)]">
-            <p>Belum ada saldo aset yang masuk ke Tier 1, Tier 2, atau Tier 3.</p>
+          <div className="py-3 text-center text-xs text-[var(--mw-text-muted)]">
+            Belum ada saldo di Tier 1–3.{' '}
             <Link
               href="/settings#allocation-tiers"
-              className="inline-flex items-center gap-1 font-semibold text-[var(--mw-primary)] hover:underline"
+              className="font-semibold text-[var(--mw-primary)] hover:underline"
             >
-              Atur pengelompokan Tier di Settings <ChevronRight className="w-3.5 h-3.5" />
+              Atur di Settings
             </Link>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-            <div className="lg:col-span-4 h-52 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={allocationChartData}
-                    dataKey="amount"
-                    nameKey="name"
-                    innerRadius={48}
-                    outerRadius={78}
-                    paddingAngle={2}
-                  >
-                    {allocationChartData.map((entry) => (
-                      <Cell key={entry.tier} fill={entry.color} stroke="none" />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      background: 'var(--mw-surface)',
-                      border: '1px solid var(--mw-border)',
-                      borderRadius: '12px',
-                      fontSize: '12px',
-                      color: 'var(--mw-text)',
-                    }}
-                    formatter={(value, _name, item) => {
-                      const pct = (item?.payload as { pct?: number } | undefined)?.pct ?? 0;
-                      return `${formatIDR(Number(value ?? 0), privacy)} (${formatPct(pct)})`;
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-
-            <div className="lg:col-span-8 grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {allocation.tiers.map((t) => (
-                <div
-                  key={t.tier}
-                  className="p-3.5 rounded-2xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] flex flex-col justify-between gap-2.5"
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--mw-text)] min-w-0">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ background: t.color }}
-                        />
-                        <span className="truncate">{t.shortName}</span>
-                      </span>
-                      <span
-                        className="px-2 py-0.5 rounded-full text-[11px] font-bold tab-num shrink-0"
-                        style={{ background: `${t.color}20`, color: t.color }}
-                      >
-                        {formatPct(t.pct)}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-[var(--mw-text-dim)] truncate">
-                      {t.subtitle}
-                    </div>
-                    <div className="text-sm sm:text-base font-extrabold tab-num text-[var(--mw-text)]">
-                      {formatIDR(t.amount, privacy)}
-                    </div>
-                    <div className="h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-hidden">
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{ width: `${Math.min(100, t.pct)}%`, background: t.color }}
-                      />
-                    </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {allocation.tiers.map((t) => (
+              <div
+                key={t.tier}
+                className="px-3 py-2.5 rounded-xl bg-[var(--mw-surface-2)] border border-[var(--mw-border)] space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ background: t.color }}
+                    />
+                    <span className="text-xs font-semibold text-[var(--mw-text)] shrink-0">
+                      {t.shortName}
+                    </span>
+                    <span className="text-[11px] text-[var(--mw-text-dim)] truncate">
+                      · {t.subtitle}
+                    </span>
                   </div>
-
-                  {t.items.length > 0 ? (
-                    <div className="pt-2 border-t border-[var(--mw-border)] space-y-1">
-                      {t.items.slice(0, 3).map((item) => (
-                        <div
-                          key={`${item.kind}-${item.id}`}
-                          className="flex items-center justify-between gap-2 text-[11px]"
-                        >
-                          <span className="text-[var(--mw-text-muted)] truncate">
-                            {item.parentName ? `${item.parentName} · ${item.name}` : item.name}
-                          </span>
-                          <span className="font-semibold tab-num text-[var(--mw-text)] shrink-0">
-                            {formatIDRCompact(item.amount, privacy)}
-                          </span>
-                        </div>
-                      ))}
-                      {t.items.length > 3 && (
-                        <div className="text-[11px] text-[var(--mw-text-dim)]">
-                          +{t.items.length - 3} aset lainnya
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="pt-2 border-t border-[var(--mw-border)] text-[11px] text-[var(--mw-text-dim)]">
-                      Belum ada saldo di {t.shortName}
-                    </div>
-                  )}
+                  <span
+                    className="px-1.5 py-0.5 rounded-md text-[10px] font-bold tab-num shrink-0"
+                    style={{ background: `${t.color}20`, color: t.color }}
+                  >
+                    {formatPct(t.pct)}
+                  </span>
                 </div>
-              ))}
-            </div>
+                <div className="text-sm font-bold tab-num text-[var(--mw-text)] leading-tight">
+                  {formatIDR(t.amount, privacy)}
+                </div>
+                <div className="h-1.5 rounded-full bg-[var(--mw-surface-3)] overflow-hidden">
+                  <div
+                    className="h-full rounded-full transition-all"
+                    style={{ width: `${Math.min(100, t.pct)}%`, background: t.color }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>
